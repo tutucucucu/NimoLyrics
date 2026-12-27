@@ -14,3 +14,9 @@ The process defaults to one Go worker and a 65 MiB soft Go heap limit. The limit
 The bot applies the embedded SQL migration at startup. The database account needs permission to create the application tables and indexes. Back up the database before upgrading. Deploy one bot process per Discord token unless a separate sharding design is introduced.
 
 Node failover requires at least two independently authorized node URLs. A single node can reconnect but cannot provide redundancy. Lavalink source availability, voice protocol compatibility and free external capacity depend on the operator. No paid services or trial credits are required by the application.
+
+## Optional public testing node
+
+HeavenCloud lists a [free public node](https://heavencloud.in/service/public-lavalink-servers) for testing. It is shared, has no uptime guarantee, and is advertised without TLS. The connection was unreachable from the development environment during verification. Availability from Pella must be checked independently.
+
+To opt in for testing, set `LAVALINK_URLS=http://free-lava.heavencloud.in:4000`, use the public password published on the provider page for `LAVALINK_PASSWORDS`, and set `ALLOW_INSECURE_LAVALINK=true`. HTTP exposes node authentication and Discord voice session traffic in transit. Use a trusted TLS-enabled node for production. The default rejects non-loopback HTTP nodes.

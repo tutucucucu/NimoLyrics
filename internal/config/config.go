@@ -81,13 +81,21 @@ func Load() (Config, error) {
 		c.LyricsEnabled = b
 	}
 	urls, pws := list(os.Getenv("LAVALINK_URLS")), list(os.Getenv("LAVALINK_PASSWORDS"))
+	allowHTTP := false
+	if v := os.Getenv("ALLOW_INSECURE_LAVALINK"); v != "" {
+		var err error
+		allowHTTP, err = strconv.ParseBool(v)
+		if err != nil {
+			return c, errors.New("invalid ALLOW_INSECURE_LAVALINK")
+		}
+	}
 	if len(urls) == 0 || len(urls) != len(pws) {
 		return c, errors.New("Lavalink URLs and passwords must be paired")
 	}
 	for i, s := range urls {
 		u, e := url.Parse(s)
-		if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) || pws[i] == "" {
-			return c, fmt.Errorf("invalid Lavalink node %d (HTTPS required except loopback)", i+1)
+		if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (allowHTTP || u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) || pws[i] == "" {
+			return c, fmt.Errorf("invalid Lavalink node %d (HTTPS required unless HTTP is explicitly enabled)", i+1)
 		}
 		c.Nodes = append(c.Nodes, Node{strings.TrimRight(s, "/"), pws[i]})
 	}

@@ -2,6 +2,25 @@ package config
 
 import "testing"
 
+func TestLavalinkTransportOptIn(t *testing.T) {
+	t.Setenv("DISCORD_TOKEN", "fixture")
+	t.Setenv("DATABASE_URL", "postgres://fixture")
+	t.Setenv("LAVALINK_URLS", "http://node.example.org:4000")
+	t.Setenv("LAVALINK_PASSWORDS", "fixture")
+	t.Setenv("ALLOW_INSECURE_LAVALINK", "false")
+	if _, err := Load(); err == nil {
+		t.Fatal("HTTP must be rejected by default")
+	}
+	t.Setenv("ALLOW_INSECURE_LAVALINK", "true")
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ALLOW_INSECURE_LAVALINK", "invalid")
+	if _, err := Load(); err == nil {
+		t.Fatal("invalid opt-in must be rejected")
+	}
+}
+
 func TestIdentifierRestrictions(t *testing.T) {
 	c := Config{AudioHosts: map[string]bool{"audio.example.org": true}, SearchPrefix: "testsearch:"}
 	for _, s := range []string{"http://audio.example.org/a", "https://127.0.0.1/a", "file:///tmp/a", "https://audio.example.org.evil.test/a", "https://user@audio.example.org/a", "ytsearch:secret"} {
