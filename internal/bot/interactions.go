@@ -476,6 +476,7 @@ func publicError(err error) string {
 		"invalid loop mode", "invalid filter", "nothing is playing",
 		"invalid seek position", "no previous track",
 		"lyrics must be 1–20000 bytes", "plain lyrics are unavailable",
+		"voice channel unavailable", "listener information unavailable",
 		"provide a playlist name up to 80 bytes",
 		"playlist not found or empty", "start playback with /play first",
 		"DJ access required", "Manage Server permission required",

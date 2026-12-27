@@ -79,7 +79,11 @@ func (b *Bot) voteSkip(ctx context.Context, guild string, p *player.Player, user
 			// the same reconciliation path used for natural completion.
 			p.MarkEnded(string(player.Skip))
 			p.RetryEndAt = time.Now().Add(5 * time.Second)
-			return "", false, err
+			b.log.Warn("skip transition failed; retrying", "guild", guild)
+			return "Skip requested. The player is reconnecting and will retry.", true, nil
+		}
+		if p.Current == nil {
+			return "Skipped. No next track was available.", true, nil
 		}
 		return "Skipped.", true, nil
 	}
@@ -109,7 +113,10 @@ func (b *Bot) recheckVotes(guild string) {
 		return
 	}
 	if err = b.advancePlayback(ctx, guild, p, player.Skip); err != nil {
-		b.log.Warn("vote skip failed", "guild", guild)
+		p.MarkEnded(string(player.Skip))
+		p.RetryEndAt = time.Now().Add(5 * time.Second)
+		b.log.Warn("vote skip failed; retrying", "guild", guild)
+		b.renderPlayer(guild, p)
 		return
 	}
 	b.persist(ctx, guild, p)
