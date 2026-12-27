@@ -210,7 +210,7 @@ func (b *Bot) lyricsPermission(ctx context.Context, guild, key string) (allowed,
 	if found {
 		return allowed, !allowed, nil
 	}
-	return b.cfg.LyricsRights[key], false, nil
+	return b.cfg.LyricsCatalogAuthorized || b.cfg.LyricsRights[key], false, nil
 }
 
 func (b *Bot) loadLyrics(g string, t lavalink.Track) {
@@ -232,7 +232,7 @@ func (b *Bot) loadLyrics(g string, t lavalink.Track) {
 		doc, err = b.lyrics.Fetch(ctx, lyrics.Query{Title: t.Info.Title, Artist: t.Info.Author, Album: t.Info.Album, Duration: t.Info.Length, Key: key}, true)
 	} else {
 		err = fmt.Errorf("lyrics not authorized")
-		reason = "No lyrics permission recorded for this track. A server manager can use /lyrics authorize:True if they have permission to retrieve and display it."
+		reason = "Lyrics are unavailable for this track. The bot operator can configure licensed lyrics sources."
 	}
 	if e != nil {
 		err = e

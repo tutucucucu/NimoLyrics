@@ -2,6 +2,27 @@ package config
 
 import "testing"
 
+func TestLyricsCatalogAuthorization(t *testing.T) {
+	t.Setenv("DISCORD_TOKEN", "fixture")
+	t.Setenv("DATABASE_URL", "postgres://fixture")
+	t.Setenv("LAVALINK_URLS", "https://node.example.org")
+	t.Setenv("LAVALINK_PASSWORDS", "fixture")
+	t.Setenv("LYRICS_CATALOG_AUTHORIZED", "false")
+	c, err := Load()
+	if err != nil || c.LyricsCatalogAuthorized {
+		t.Fatal("catalog access should be disabled", err)
+	}
+	t.Setenv("LYRICS_CATALOG_AUTHORIZED", "true")
+	c, err = Load()
+	if err != nil || !c.LyricsCatalogAuthorized {
+		t.Fatal("catalog access should be enabled", err)
+	}
+	t.Setenv("LYRICS_CATALOG_AUTHORIZED", "invalid")
+	if _, err = Load(); err == nil {
+		t.Fatal("invalid catalog authorization must be rejected")
+	}
+}
+
 func TestLavalinkTransportOptIn(t *testing.T) {
 	t.Setenv("DISCORD_TOKEN", "fixture")
 	t.Setenv("DATABASE_URL", "postgres://fixture")

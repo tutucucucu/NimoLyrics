@@ -18,6 +18,7 @@ type Config struct {
 	LyricsEnabled                                             bool
 	LyricsProviders                                           map[string]bool
 	LyricsRights                                              map[string]bool
+	LyricsCatalogAuthorized                                   bool
 	BetterKey                                                 string
 	IdleTimeout                                               time.Duration
 }
@@ -37,6 +38,13 @@ func Load() (Config, error) {
 	c := Config{Token: os.Getenv("DISCORD_TOKEN"), GuildID: os.Getenv("DISCORD_GUILD_ID"), DatabaseURL: os.Getenv("DATABASE_URL"), SearchPrefix: os.Getenv("LAVALINK_SEARCH_PREFIX"), Port: os.Getenv("PORT"), LogLevel: os.Getenv("LOG_LEVEL"), AudioHosts: map[string]bool{}, IdleTimeout: 5 * time.Minute}
 	c.LyricsProviders = map[string]bool{}
 	c.LyricsRights = map[string]bool{}
+	if v := os.Getenv("LYRICS_CATALOG_AUTHORIZED"); v != "" {
+		var err error
+		c.LyricsCatalogAuthorized, err = strconv.ParseBool(v)
+		if err != nil {
+			return c, errors.New("invalid LYRICS_CATALOG_AUTHORIZED")
+		}
+	}
 	c.BetterKey = os.Getenv("BETTER_LYRICS_API_KEY")
 	for _, p := range list(os.Getenv("LYRICS_PROVIDERS")) {
 		switch p {

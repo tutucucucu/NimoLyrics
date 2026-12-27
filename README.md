@@ -33,6 +33,7 @@ Invite the bot with the `bot` and `applications.commands` scopes. Grant View Cha
 | `LAVALINK_SEARCH_PREFIX` | Optional authorized node search source prefix |
 | `LYRICS_PROVIDERS` | Optional comma-separated `better,unison,qq,lrclib` |
 | `LYRICS_AUTHORIZED_TRACKS` | Exact `sourceName:identifier` keys for tracks whose lyrics may be displayed |
+| `LYRICS_CATALOG_AUTHORIZED` | Set to `true` only if you have rights to all results from enabled lyrics providers |
 | `UNISON_ELIGIBLE` | Set to `true` only after confirming Unison license eligibility |
 | `BETTER_LYRICS_API_KEY` | Optional key issued to your own application |
 | `IDLE_TIMEOUT` | Idle voice disconnect delay, default `5m` |
@@ -43,7 +44,7 @@ Invite the bot with the `bot` and `applications.commands` scopes. Grant View Cha
 
 To enable YouTube Music text search, set `LAVALINK_SEARCH_PREFIX=ytmsearch:` on a node that supports it. For Spotify, Apple Music and YouTube Music links, set `AUDIO_ALLOWED_HOSTS=open.spotify.com,music.apple.com,music.youtube.com,www.youtube.com,youtube.com,youtu.be`. The bot passes approved HTTPS links to Lavalink. The node must support the relevant source or plugin and be authorized to play the content. Spotify and Apple Music may return metadata or require the operator's licensed playback integration. Availability depends on the node and region.
 
-External lyrics are disabled by default. The allowlist is an operator assertion of rights for each exact track, not proof of a license. Use `/lyrics` with supplied text and the authorization confirmation to store guild-scoped lyrics. A DJ or server manager must approve the upload. See [lyrics and licensing](docs/lyrics.md).
+External lyrics are disabled by default. Operators can configure licensed track keys or a licensed catalog. Use `/lyrics` to look up lyrics or `/lyrics text:...` to supply original or licensed text for the guild. A configured DJ or server manager can upload text. See [lyrics and licensing](docs/lyrics.md).
 
 ## Commands
 
