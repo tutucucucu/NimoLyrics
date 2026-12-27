@@ -9,6 +9,26 @@ import (
 	"github.com/nimolyrics/nimolyrics/internal/player"
 )
 
+// Called with the player locked and an empty queue.
+func (b *Bot) enqueueAutoplay(ctx context.Context, guild string, p *player.Player) bool {
+	if !p.Autoplay || p.Current == nil || len(p.Queue) != 0 {
+		return false
+	}
+	searchCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	item, err := autoplay.Recommend(searchCtx, b.ll, p, b.cfg.SearchPrefix)
+	if err != nil {
+		b.log.Warn("autoplay recommendation unavailable", "guild", guild, "source_configured", b.cfg.SearchPrefix != "")
+		return false
+	}
+	if err = p.Enqueue(item); err != nil {
+		b.log.Warn("autoplay queue failed", "guild", guild)
+		return false
+	}
+	b.log.Info("autoplay track queued", "guild", guild)
+	return true
+}
+
 func (b *Bot) nodeEvent(e lavalink.Event) {
 	p := b.players.Get(e.GuildID)
 	p.Mu.Lock()
@@ -40,8 +60,8 @@ func (b *Bot) nodeEvent(e lavalink.Event) {
 	defer cancel()
 	previous := *p.Current
 	if e.Reason == "finished" && len(p.Queue) == 0 && p.Autoplay && p.Loop == "off" {
-		if item, err := autoplay.Recommend(ctx, b.ll, p, b.cfg.SearchPrefix); err == nil {
-			_ = p.Enqueue(item)
+		if !b.enqueueAutoplay(ctx, e.GuildID, p) && p.TextChannel != "" {
+			_, _ = b.session.ChannelMessageSend(p.TextChannel, "Autoplay couldn't find a new related track. Add a song with /play to continue.")
 		}
 	}
 	if err := p.Next(ctx, b.ll, e.GuildID, e.Reason == "finished"); err != nil {

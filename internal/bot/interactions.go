@@ -236,6 +236,9 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			err = errors.New("nothing is playing")
 			break
 		}
+		if len(p.Queue) == 0 && p.Autoplay && p.Loop == "off" {
+			b.enqueueAutoplay(ctx, g, p)
+		}
 		if len(p.Queue) == 0 {
 			previous := *p.Current
 			err = p.Stop(ctx, b.ll, g)
