@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -46,9 +47,11 @@ func (c *Client) snapshot() (config.Node, string, error) {
 // onReady is called after each new session so callers can restore voice and player state.
 func (c *Client) Run(ctx context.Context, userID string, onReady func(), onEvent func(Event)) {
 	index := 0
+	delay := 3 * time.Second
 	for ctx.Err() == nil {
 		err := c.connect(ctx, index, userID, onReady, onEvent)
 		c.mu.Lock()
+		wasReady := c.session != ""
 		c.session = ""
 		c.node = -1
 		c.mu.Unlock()
@@ -56,11 +59,20 @@ func (c *Client) Run(ctx context.Context, userID string, onReady func(), onEvent
 			return
 		}
 		c.log.Warn("lavalink connection lost", "node_index", index, "error", err)
+		if wasReady {
+			delay = 3 * time.Second
+		}
 		index = (index + 1) % len(c.nodes)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(3 * time.Second):
+		case <-time.After(delay):
+		}
+		if !wasReady && delay < time.Minute {
+			delay *= 2
+			if delay > time.Minute {
+				delay = time.Minute
+			}
 		}
 	}
 }
@@ -85,7 +97,18 @@ func (c *Client) connect(ctx context.Context, index int, userID string, onReady 
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return errors.New("websocket handshake failed")
+		if resp != nil {
+			return fmt.Errorf("websocket handshake HTTP %d", resp.StatusCode)
+		}
+		var dnsErr *net.DNSError
+		if errors.As(err, &dnsErr) {
+			return errors.New("websocket DNS lookup failed")
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return errors.New("websocket connection timed out")
+		}
+		return errors.New("websocket network or TLS connection failed")
 	}
 	defer conn.Close()
 	done := make(chan struct{})

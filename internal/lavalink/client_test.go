@@ -7,10 +7,23 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/nimolyrics/nimolyrics/internal/config"
 )
+
+func TestHandshakeFailureDoesNotExposeCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "fixture", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	c := New([]config.Node{{URL: srv.URL, Password: "private-fixture"}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	err := c.connect(context.Background(), 0, "fixture", func() {}, func(Event) {})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 401") || strings.Contains(err.Error(), "private-fixture") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
 
 func TestREST(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
