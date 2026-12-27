@@ -1,0 +1,111 @@
+package bot
+
+import (
+	"context"
+	"time"
+
+	"github.com/nimolyrics/nimolyrics/internal/autoplay"
+	"github.com/nimolyrics/nimolyrics/internal/lavalink"
+	"github.com/nimolyrics/nimolyrics/internal/player"
+)
+
+func (b *Bot) nodeEvent(e lavalink.Event) {
+	p := b.players.Get(e.GuildID)
+	p.Mu.Lock()
+	defer p.Mu.Unlock()
+	if p.Current == nil {
+		return
+	}
+	if e.Op == "playerUpdate" {
+		if !p.Paused {
+			p.Position = e.State.Position
+			p.Updated = time.Now()
+		}
+		return
+	}
+	if e.Op != "event" {
+		return
+	}
+	if e.Track.Encoded != "" && e.Track.Encoded != p.Current.Track.Encoded {
+		return
+	}
+	if e.Type == "TrackExceptionEvent" || e.Type == "TrackStuckEvent" {
+		b.log.Warn("track playback failed", "guild", e.GuildID, "type", e.Type)
+		return
+	}
+	if e.Type != "TrackEndEvent" || (e.Reason != "finished" && e.Reason != "loadFailed") {
+		return
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 20*time.Second)
+	defer cancel()
+	previous := *p.Current
+	if e.Reason == "finished" && len(p.Queue) == 0 && p.Autoplay && p.Loop == "off" {
+		if item, err := autoplay.Recommend(ctx, b.ll, p, b.cfg.SearchPrefix); err == nil {
+			_ = p.Enqueue(item)
+		}
+	}
+	if err := p.Next(ctx, b.ll, e.GuildID, e.Reason == "finished"); err != nil {
+		b.log.Warn("advance failed", "guild", e.GuildID)
+		return
+	}
+	if e.Reason == "finished" {
+		if err := b.db.History(ctx, e.GuildID, previous); err != nil {
+			b.log.Warn("history write failed", "guild", e.GuildID)
+		}
+	}
+	b.persist(ctx, e.GuildID, p)
+	b.renderPlayer(e.GuildID, p)
+}
+func (b *Bot) maintenance() {
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-b.ctx.Done():
+			return
+		case now := <-tick.C:
+			for g, p := range b.players.All() {
+				p.Mu.Lock()
+				if p.VoiceChannel != "" && p.Current == nil && !p.StayConnected && now.Sub(p.LastActivity) > b.cfg.IdleTimeout {
+					ctx, cancel := context.WithTimeout(b.ctx, 4*time.Second)
+					_ = b.ll.Destroy(ctx, g)
+					cancel()
+					_ = b.session.ChannelVoiceJoinManual(g, "", false, true)
+					p.VoiceChannel = ""
+					p.Voice = lavalink.Voice{}
+					p.LyricsActive = false
+				}
+				if p.LyricsActive && p.Current != nil {
+					if p.Lyrics == nil && !p.LyricLoading && !p.LyricTried {
+						p.LyricLoading = true
+						p.LyricTried = true
+						go b.loadLyrics(g, p.Current.Track)
+					}
+					if p.Lyrics != nil {
+						b.renderLyrics(g, p, now)
+					}
+				}
+				if p.MessageID != "" && p.Current != nil && now.Sub(p.PlayerEdit) >= 20*time.Second {
+					b.renderPlayer(g, p)
+				}
+				p.Mu.Unlock()
+			}
+		}
+	}
+}
+func (b *Bot) disconnect(ctx context.Context, g string, p *player.Player) {
+	_ = b.ll.Destroy(ctx, g)
+	_ = b.session.ChannelVoiceJoinManual(g, "", false, true)
+	p.Current = nil
+	p.Queue = nil
+	p.Voice = lavalink.Voice{}
+	p.VoiceChannel = ""
+	p.Paused = false
+	p.Lyrics = nil
+	p.LyricsActive = false
+	p.Touch()
+	b.persist(ctx, g, p)
+	b.voiceMu.Lock()
+	delete(b.voices, g)
+	b.voiceMu.Unlock()
+}
