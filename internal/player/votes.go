@@ -26,12 +26,16 @@ func (p *Player) RecountVotes(eligible map[string]bool, now time.Time) VoteResul
 		Passed: len(eligible) > 0 && len(p.Votes) >= required}
 }
 
-func (p *Player) VoteSkip(id string, eligible map[string]bool, now time.Time) VoteResult {
+func (p *Player) VoteSkip(id string, eligible map[string]bool, now time.Time, privileged bool) VoteResult {
 	r := p.RecountVotes(eligible, now)
 	if p.Current == nil || p.PendingEnd != "" || !eligible[id] {
 		return r
 	}
 	r.Accepted = true
+	if privileged {
+		r.Passed = true
+		return r
+	}
 	if p.Current.RequesterID != "" && p.Current.RequesterID == id {
 		r.Passed, r.Requester = true, true
 		return r

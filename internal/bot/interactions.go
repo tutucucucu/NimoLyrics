@@ -105,10 +105,12 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 	user := i.Member.User.ID
 	admin := i.Member.Permissions&(1<<5) != 0 || i.Member.Permissions&(1<<3) != 0
 	dj := admin || len(p.SettingsRoles) == 0
+	skipPrivileged := admin
 	for _, r := range i.Member.Roles {
 		for _, allowed := range p.SettingsRoles {
 			if r == allowed {
 				dj = true
+				skipPrivileged = true
 			}
 		}
 	}
@@ -242,7 +244,7 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		err = p.Pause(ctx, b.ll, g, pause)
 		changed = err == nil
 	case "skip":
-		message, changed, err = b.voteSkip(ctx, g, p, user)
+		message, changed, err = b.voteSkip(ctx, g, p, user, skipPrivileged)
 	case "previous":
 		err = p.Previous(ctx, b.ll, g)
 		changed = err == nil

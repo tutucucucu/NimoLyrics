@@ -61,7 +61,7 @@ func (b *Bot) listeners(ctx context.Context, guild, channel string) (map[string]
 }
 
 // Called with the player locked by both slash commands and components.
-func (b *Bot) voteSkip(ctx context.Context, guild string, p *player.Player, user string) (string, bool, error) {
+func (b *Bot) voteSkip(ctx context.Context, guild string, p *player.Player, user string, privileged bool) (string, bool, error) {
 	if p.Current == nil || p.PendingEnd != "" {
 		return "", false, errors.New("nothing is playing")
 	}
@@ -69,7 +69,7 @@ func (b *Bot) voteSkip(ctx context.Context, guild string, p *player.Player, user
 	if err != nil {
 		return "", false, err
 	}
-	r := p.VoteSkip(user, eligible, time.Now())
+	r := p.VoteSkip(user, eligible, time.Now(), privileged)
 	if !r.Accepted {
 		return "Join the bot's voice channel to vote.", false, nil
 	}

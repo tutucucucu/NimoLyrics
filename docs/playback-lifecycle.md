@@ -21,7 +21,8 @@
   apparently stuck at the end. Position updates are gated by the current
   playback and the last command barrier.
 * **Skip:** the old button and command directly skipped. Both now share a
-  listener-validated vote. The requester skips immediately, other listeners
+  listener-validated vote. The requester, configured DJ roles, and members
+  with Administrator or Manage Server permission skip immediately. Other listeners
   need a strict majority, and votes are deduplicated, expired after 60 seconds
   of inactivity, and recounted on voice changes. Tracks saved before requester
   IDs were recorded cannot identify the requester for instant skip.
