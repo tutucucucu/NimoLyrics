@@ -35,3 +35,29 @@ func TestIdentifierRestrictions(t *testing.T) {
 		t.Fatal(v, e)
 	}
 }
+
+func TestMusicServiceLinks(t *testing.T) {
+	c := Config{AudioHosts: map[string]bool{
+		"open.spotify.com": true, "music.apple.com": true,
+		"music.youtube.com": true, "www.youtube.com": true, "youtu.be": true,
+	}, SearchPrefix: "ytmsearch:"}
+	for _, link := range []string{
+		"https://open.spotify.com/track/fixture",
+		"https://music.apple.com/us/album/fixture/123",
+		"https://music.youtube.com/watch?v=fixture",
+		"https://www.youtube.com/watch?v=fixture",
+		"https://youtu.be/fixture",
+	} {
+		if got, err := c.Identifier(link); err != nil || got != link {
+			t.Errorf("link %q: %q, %v", link, got, err)
+		}
+	}
+	for _, link := range []string{"https://open.spotify.com.evil.test/track/x", "https://music.apple.com@127.0.0.1/x", "http://music.youtube.com/watch?v=x"} {
+		if _, err := c.Identifier(link); err == nil {
+			t.Errorf("accepted unsafe link %q", link)
+		}
+	}
+	if got, err := c.Identifier("original fixture"); err != nil || got != "ytmsearch:original fixture" {
+		t.Fatal(got, err)
+	}
+}

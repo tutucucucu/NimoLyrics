@@ -39,6 +39,10 @@ Invite the bot with the `bot` and `applications.commands` scopes. Grant View Cha
 | `PORT` | Health listener port, default `8080` |
 | `GOMEMLIMIT`, `GOMAXPROCS` | Defaults to approximately 65 MiB and one CPU worker |
 
+### Music search and links
+
+To enable YouTube Music text search, set `LAVALINK_SEARCH_PREFIX=ytmsearch:` on a node that supports it. For Spotify, Apple Music and YouTube Music links, set `AUDIO_ALLOWED_HOSTS=open.spotify.com,music.apple.com,music.youtube.com,www.youtube.com,youtube.com,youtu.be`. The bot passes approved HTTPS links to Lavalink. The node must support the relevant source or plugin and be authorized to play the content. Spotify and Apple Music may return metadata or require the operator's licensed playback integration. Availability depends on the node and region.
+
 External lyrics are disabled by default. The allowlist is an operator assertion of rights for each exact track, not proof of a license. Use `/lyrics` with supplied text and the authorization confirmation to store guild-scoped lyrics. A DJ or server manager must approve the upload. See [lyrics and licensing](docs/lyrics.md).
 
 ## Commands
