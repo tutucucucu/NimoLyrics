@@ -55,13 +55,15 @@ func TestLyricsButtonOpensWithoutPriorCommand(t *testing.T) {
 	b := &Bot{ctx: context.Background(), session: s, players: player.NewManager(), lyricStore: fixtureLyricsStore{}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	p := b.players.Get("guild")
 	p.Initialized = true
+	p.MessageID = "player-message"
 	p.Current = &player.Item{Track: lavalink.Track{Encoded: "fixture", Info: lavalink.Info{Identifier: "fixture", SourceName: "fixture", Title: "Paper Sails", Length: 10000}}}
 	p.Updated = time.Now()
 	click := func() {
 		b.interaction(s, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 			ID: "interaction", AppID: "app", Token: "fixture", GuildID: "guild", ChannelID: "channel",
 			Type: discordgo.InteractionMessageComponent, Data: discordgo.MessageComponentInteractionData{CustomID: "nimo:lyrics"},
-			Member: &discordgo.Member{User: &discordgo.User{ID: "listener"}},
+			Message: &discordgo.Message{ID: "player-message"},
+			Member:  &discordgo.Member{User: &discordgo.User{ID: "listener"}},
 		}})
 	}
 	click()
@@ -77,5 +79,26 @@ func TestLyricsButtonOpensWithoutPriorCommand(t *testing.T) {
 	defer p.Mu.Unlock()
 	if p.Lyrics == nil || p.LyricsMessage != "message" || transport.sends.Load() != 1 {
 		t.Fatalf("lyrics session not reused: sends=%d message=%q", transport.sends.Load(), p.LyricsMessage)
+	}
+}
+
+func TestOutdatedStopButtonCannotStopNewTrack(t *testing.T) {
+	s, err := discordgo.New("Bot fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Client = &http.Client{Transport: &discordFixtureTransport{sent: make(chan struct{}, 1)}}
+	b := &Bot{ctx: context.Background(), session: s, players: player.NewManager()}
+	p := b.players.Get("guild")
+	p.Initialized = true
+	p.MessageID = "new-player"
+	p.Current = &player.Item{Track: lavalink.Track{Encoded: "new-track"}}
+	b.interaction(s, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
+		ID: "interaction", AppID: "app", Token: "fixture", GuildID: "guild", ChannelID: "channel",
+		Type: discordgo.InteractionMessageComponent, Data: discordgo.MessageComponentInteractionData{CustomID: "nimo:stop"},
+		Message: &discordgo.Message{ID: "old-player"}, Member: &discordgo.Member{User: &discordgo.User{ID: "listener"}},
+	}})
+	if p.Current == nil || p.Current.Track.Encoded != "new-track" {
+		t.Fatal("old stop button changed the new track")
 	}
 }

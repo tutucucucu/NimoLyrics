@@ -45,6 +45,42 @@ func TestStartReconcilesLostResponse(t *testing.T) {
 	}
 }
 
+func TestEarlyEndRetriesOnlyOnceAndPreservesQueue(t *testing.T) {
+	p := New()
+	ll := &recordingTransport{}
+	item := fixtureItem("a")
+	item.Track.Info.Length = 180000
+	if err := p.Start(t.Context(), ll, "g", item, 0); err != nil {
+		t.Fatal(err)
+	}
+	p.Queue = []Item{fixtureItem("b")}
+	old := eventTrack(p)
+	retried, err := p.RetryEarlyEnd(t.Context(), ll, "g", p.PlaybackBegan.Add(2*time.Second))
+	if err != nil || !retried || p.MatchesEvent(old) || len(p.Queue) != 1 {
+		t.Fatal("early end did not restart safely", retried, err)
+	}
+	retried, err = p.RetryEarlyEnd(t.Context(), ll, "g", p.PlaybackBegan.Add(2*time.Second))
+	if err != nil || retried {
+		t.Fatal("early end retried more than once", retried, err)
+	}
+}
+
+func TestSeekNearEndDoesNotRestart(t *testing.T) {
+	p := New()
+	ll := &recordingTransport{}
+	item := fixtureItem("a")
+	item.Track.Info.Length = 180000
+	if err := p.Start(t.Context(), ll, "g", item, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Seek(t.Context(), ll, "g", 175000); err != nil {
+		t.Fatal(err)
+	}
+	if p.IsEarlyEnd(time.Now()) {
+		t.Fatal("normal end after seeking classified as early")
+	}
+}
+
 func (f *recordingTransport) Update(_ context.Context, _ string, body any) error {
 	f.calls = append(f.calls, body.(map[string]any))
 	if f.fail {

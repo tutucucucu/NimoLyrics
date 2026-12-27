@@ -96,6 +96,9 @@ func (b *Bot) finishPlayback(guild string, p *player.Player) {
 			b.log.Warn("history write failed", "guild", guild)
 		}
 	}
+	if cause == player.Failed && p.Current == nil && p.TextChannel != "" {
+		_, _ = b.session.ChannelMessageSend(p.TextChannel, "Lavalink couldn't play this track. Try another track or source.")
+	}
 	b.persist(ctx, guild, p)
 	b.renderPlayer(guild, p)
 }
@@ -126,6 +129,9 @@ func (b *Bot) nodeEvent(e lavalink.Event, received time.Time) {
 	}
 	if e.Type == "TrackExceptionEvent" || e.Type == "TrackStuckEvent" {
 		b.log.Warn("track playback failed", "guild", e.GuildID, "type", e.Type)
+		if b.retryEarlyTrack(e.GuildID, p) {
+			return
+		}
 		p.MarkEnded(string(player.Failed))
 		b.finishPlayback(e.GuildID, p)
 		return
@@ -133,8 +139,32 @@ func (b *Bot) nodeEvent(e lavalink.Event, received time.Time) {
 	if e.Type != "TrackEndEvent" || (e.Reason != "finished" && e.Reason != "loadFailed") {
 		return
 	}
-	p.MarkEnded(e.Reason)
+	early := p.IsEarlyEnd(time.Now())
+	if b.retryEarlyTrack(e.GuildID, p) {
+		return
+	}
+	reason := e.Reason
+	if early {
+		reason = string(player.Failed)
+	}
+	p.MarkEnded(reason)
 	b.finishPlayback(e.GuildID, p)
+}
+
+// A source can terminate immediately after a stop/start or transient load
+// failure. A fresh playback ID makes subsequent events for the old attempt stale.
+func (b *Bot) retryEarlyTrack(guild string, p *player.Player) bool {
+	ctx, cancel := context.WithTimeout(b.ctx, 8*time.Second)
+	defer cancel()
+	retried, err := p.RetryEarlyEnd(ctx, b.ll, guild, time.Now())
+	if err != nil {
+		b.log.Warn("early track retry failed", "guild", guild)
+	}
+	if retried {
+		b.log.Info("restarted unexpectedly short playback", "guild", guild)
+		b.renderPlayer(guild, p)
+	}
+	return retried
 }
 func (b *Bot) maintenance() {
 	tick := time.NewTicker(2 * time.Second)

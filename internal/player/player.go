@@ -73,6 +73,8 @@ type Player struct {
 	AtEndSince      time.Time
 	NextProbeAt     time.Time
 	ProbeInFlight   bool
+	EarlyRetries    int
+	PlaybackBegan   time.Time
 	startAttempt    *startAttempt
 }
 
@@ -118,6 +120,8 @@ func (p *Player) resetPlayback() {
 	p.AtEndSince = time.Time{}
 	p.NextProbeAt = time.Time{}
 	p.ProbeInFlight = false
+	p.EarlyRetries = 0
+	p.PlaybackBegan = time.Time{}
 	p.startAttempt = nil
 }
 
@@ -248,10 +252,31 @@ func (p *Player) commitStart(item Item, position int64, id string) {
 	p.Current = &item
 	p.PlaybackID = id
 	p.ClockBarrier = time.Now()
+	p.PlaybackBegan = p.ClockBarrier
 	p.Position = position
 	p.Updated = p.ClockBarrier
 	p.Paused = false
 	p.Touch()
+}
+
+// RetryEarlyEnd permits one restart when a long track terminates shortly
+// after starting. It avoids endless retries for an unavailable source.
+func (p *Player) IsEarlyEnd(now time.Time) bool {
+	return p.Current != nil && !p.Current.Track.Info.IsStream && p.Current.Track.Info.Length >= 30000 &&
+		!p.PlaybackBegan.IsZero() && now.Sub(p.PlaybackBegan) <= 10*time.Second &&
+		p.PositionNow(now) < p.Current.Track.Info.Length-10000
+}
+
+func (p *Player) RetryEarlyEnd(ctx context.Context, ll Transport, guild string, now time.Time) (bool, error) {
+	if !p.IsEarlyEnd(now) || p.EarlyRetries >= 1 {
+		return false, nil
+	}
+	item := *p.Current
+	if err := p.Start(ctx, ll, guild, item, 0); err != nil {
+		return false, err
+	}
+	p.EarlyRetries = 1
+	return true, nil
 }
 func (p *Player) Pause(ctx context.Context, ll Transport, guild string, paused bool) error {
 	if p.Current == nil || p.PendingEnd != "" {

@@ -92,6 +92,16 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 	}
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
+	if i.Type == discordgo.InteractionMessageComponent {
+		expected := p.MessageID
+		if name == "lyricprev" || name == "lyricnext" {
+			expected = p.LyricsMessage
+		}
+		if i.Message == nil || expected == "" || i.Message.ID != expected {
+			reply("This player message is outdated. Use /nowplaying or /lyrics.")
+			return
+		}
+	}
 	user := i.Member.User.ID
 	admin := i.Member.Permissions&(1<<5) != 0 || i.Member.Permissions&(1<<3) != 0
 	dj := admin || len(p.SettingsRoles) == 0
