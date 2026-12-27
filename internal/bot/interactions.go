@@ -377,16 +377,26 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			p.Lyrics = nil
 			p.LyricTried = false
 		}
+		keepMessage := p.LyricsActive && p.LyricsChannel == i.ChannelID
 		p.LyricsActive = true
-		if p.Lyrics == nil && !p.LyricLoading {
-			p.LyricTried = false
-		}
 		p.LyricsChannel = i.ChannelID
-		p.LyricsMessage = ""
+		if !keepMessage {
+			p.LyricsMessage = ""
+		}
 		p.LyricPage = 0
 		p.LyricIndex = -2
 		p.LyricEdit = time.Time{}
-		message = "Looking for lyrics…"
+		if p.Lyrics != nil {
+			b.renderLyrics(g, p, time.Now())
+			message = "Lyrics opened in this channel."
+		} else if !p.LyricLoading {
+			p.LyricLoading = true
+			p.LyricTried = true
+			go b.loadLyrics(g, p.Current.Track)
+			message = "Searching for lyrics…"
+		} else {
+			message = "Lyrics search is already running."
+		}
 	case "lyricprev", "lyricnext":
 		if p.Lyrics == nil || p.Lyrics.Precision != "plain" {
 			err = errors.New("plain lyrics are unavailable")
