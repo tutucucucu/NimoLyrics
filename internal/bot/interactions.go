@@ -104,15 +104,15 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 	}
 	vs, voiceErr := s.State.VoiceState(g, user)
 	readOnly := name == "queue" || name == "nowplaying" || name == "lyrics" || name == "lyricprev" || name == "lyricnext" || name == "settings" || (name == "playlist" && opts.text("action") != "play")
-	if !readOnly && !dj {
+	if name != "skip" && !readOnly && !dj {
 		reply("A configured DJ role is required.")
 		return
 	}
-	if !readOnly && name != "247" && name != "disconnect" && name != "autoplay" && name != "volume" && (voiceErr != nil || vs.ChannelID == "") {
+	if !readOnly && name != "skip" && name != "247" && name != "disconnect" && name != "autoplay" && name != "volume" && (voiceErr != nil || vs.ChannelID == "") {
 		reply("Join a voice channel first.")
 		return
 	}
-	if p.VoiceChannel != "" && !readOnly && name != "disconnect" && (voiceErr != nil || vs.ChannelID != p.VoiceChannel) {
+	if p.VoiceChannel != "" && !readOnly && name != "skip" && name != "disconnect" && (voiceErr != nil || vs.ChannelID != p.VoiceChannel) {
 		reply("Join the bot's voice channel first.")
 		return
 	}
@@ -198,7 +198,7 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		items := make([]player.Item, 0, len(tracks))
 		for _, t := range tracks {
 			if t.Encoded != "" {
-				items = append(items, player.Item{Track: t, Requester: i.Member.User.Username})
+				items = append(items, player.Item{Track: t, Requester: i.Member.User.Username, RequesterID: user})
 			}
 		}
 		if len(items) == 0 {
@@ -232,23 +232,7 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		err = p.Pause(ctx, b.ll, g, pause)
 		changed = err == nil
 	case "skip":
-		if p.Current == nil {
-			err = errors.New("nothing is playing")
-			break
-		}
-		if len(p.Queue) == 0 && p.Autoplay && p.Loop == "off" {
-			b.enqueueAutoplay(ctx, g, p)
-		}
-		if len(p.Queue) == 0 {
-			previous := *p.Current
-			err = p.Stop(ctx, b.ll, g)
-			if err == nil {
-				p.Remember(previous)
-			}
-		} else {
-			err = p.Next(ctx, b.ll, g, false)
-		}
-		changed = err == nil
+		message, changed, err = b.voteSkip(ctx, g, p, user)
 	case "previous":
 		err = p.Previous(ctx, b.ll, g)
 		changed = err == nil
@@ -356,7 +340,7 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			message = "Player posted."
 		}
 	case "lyrics":
-		if p.Current == nil {
+		if p.Current == nil || p.PendingEnd != "" {
 			err = errors.New("nothing is playing")
 			break
 		}
@@ -374,29 +358,9 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			if err != nil {
 				break
 			}
-			p.Lyrics = nil
-			p.LyricTried = false
+			p.InvalidateLyrics()
 		}
-		keepMessage := p.LyricsActive && p.LyricsChannel == i.ChannelID
-		p.LyricsActive = true
-		p.LyricsChannel = i.ChannelID
-		if !keepMessage {
-			p.LyricsMessage = ""
-		}
-		p.LyricPage = 0
-		p.LyricIndex = -2
-		p.LyricEdit = time.Time{}
-		if p.Lyrics != nil {
-			b.renderLyrics(g, p, time.Now())
-			message = "Lyrics opened in this channel."
-		} else if !p.LyricLoading {
-			p.LyricLoading = true
-			p.LyricTried = true
-			go b.loadLyrics(g, p.Current.Track)
-			message = "Searching for lyrics…"
-		} else {
-			message = "Lyrics search is already running."
-		}
+		message = b.openLyrics(g, i.ChannelID, p)
 	case "lyricprev", "lyricnext":
 		if p.Lyrics == nil || p.Lyrics.Precision != "plain" {
 			err = errors.New("plain lyrics are unavailable")

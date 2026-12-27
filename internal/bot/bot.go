@@ -20,22 +20,29 @@ type voiceSlot struct {
 	v       lavalink.Voice
 	changed chan struct{}
 }
+type lyricsStore interface {
+	LyricsPermission(context.Context, string, string) (bool, bool, error)
+	ProvidedLyrics(context.Context, string) (string, error)
+}
 type Bot struct {
-	cfg        config.Config
-	log        *slog.Logger
-	db         *database.DB
-	ll         *lavalink.Client
-	lyrics     *lyrics.Engine
-	players    *player.Manager
-	session    *discordgo.Session
-	ctx        context.Context
-	cancel     context.CancelFunc
-	once       sync.Once
-	voiceMu    sync.Mutex
-	voices     map[string]*voiceSlot
-	autoSlots  chan struct{}
-	botID      string
-	readyCount int
+	cfg         config.Config
+	log         *slog.Logger
+	db          *database.DB
+	ll          *lavalink.Client
+	lyrics      *lyrics.Engine
+	lyricStore  lyricsStore
+	players     *player.Manager
+	session     *discordgo.Session
+	ctx         context.Context
+	cancel      context.CancelFunc
+	once        sync.Once
+	voiceMu     sync.Mutex
+	voices      map[string]*voiceSlot
+	autoSlots   chan struct{}
+	botID       string
+	readyCount  int
+	eventMu     sync.Mutex
+	eventQueues map[string]chan queuedEvent
 }
 
 func New(ctx context.Context, c config.Config, db *database.DB, log *slog.Logger) (*Bot, error) {
@@ -46,7 +53,7 @@ func New(ctx context.Context, c config.Config, db *database.DB, log *slog.Logger
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildVoiceStates
 	enabled := map[lyrics.Provider]bool{lyrics.Better: c.LyricsProviders["better"], lyrics.Unison: c.LyricsProviders["unison"], lyrics.QQ: c.LyricsProviders["qq"], lyrics.LRCLIB: c.LyricsProviders["lrclib"]}
 	child, cancel := context.WithCancel(ctx)
-	b := &Bot{cfg: c, log: log, db: db, ll: lavalink.New(c.Nodes, log), lyrics: lyrics.NewEngine(enabled, c.BetterKey), players: player.NewManager(), session: s, ctx: child, cancel: cancel, voices: map[string]*voiceSlot{}, autoSlots: make(chan struct{}, 2)}
+	b := &Bot{cfg: c, log: log, db: db, lyricStore: db, ll: lavalink.New(c.Nodes, log), lyrics: lyrics.NewEngine(enabled, c.BetterKey), players: player.NewManager(), session: s, ctx: child, cancel: cancel, voices: map[string]*voiceSlot{}, autoSlots: make(chan struct{}, 2), eventQueues: make(map[string]chan queuedEvent)}
 	s.AddHandler(b.ready)
 	s.AddHandler(b.voiceState)
 	s.AddHandler(b.voiceServer)
@@ -86,7 +93,7 @@ func (b *Bot) ready(s *discordgo.Session, r *discordgo.Ready) {
 		go b.rejoinVoices()
 	}
 	b.once.Do(func() {
-		go b.ll.Run(b.ctx, r.User.ID, b.restore, func(e lavalink.Event) { go b.nodeEvent(e) })
+		go b.ll.Run(b.ctx, r.User.ID, b.restore, b.dispatchEvent)
 		go b.syncCommands(s, r.User.ID)
 	})
 	b.log.Info("discord gateway ready")
@@ -119,6 +126,9 @@ func (b *Bot) syncCommands(s *discordgo.Session, appID string) {
 func (b *Bot) voiceState(_ *discordgo.Session, e *discordgo.VoiceStateUpdate) {
 	if e.VoiceState == nil {
 		return
+	}
+	if e.BeforeUpdate == nil || e.BeforeUpdate.ChannelID != e.ChannelID {
+		go b.recheckVotes(e.GuildID)
 	}
 	b.voiceMu.Lock()
 	defer b.voiceMu.Unlock()
@@ -183,10 +193,9 @@ func (b *Bot) syncVoice(g string) {
 				p.Queue = p.Queue[:200]
 			}
 		}
-		p.Current = nil
+		p.ClearPlayback()
 		p.VoiceChannel = ""
 		p.Voice = lavalink.Voice{}
-		p.LyricsActive = false
 		b.persist(ctx, g, p)
 		return
 	}

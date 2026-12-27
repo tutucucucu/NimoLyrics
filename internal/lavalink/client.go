@@ -21,6 +21,10 @@ import (
 
 var ErrUnavailable = errors.New("Lavalink is unavailable")
 
+type HTTPError struct{ Status int }
+
+func (e HTTPError) Error() string { return fmt.Sprintf("lavalink HTTP %d", e.Status) }
+
 type Client struct {
 	nodes   []config.Node
 	http    *http.Client
@@ -185,7 +189,7 @@ func (c *Client) request(ctx context.Context, n config.Node, method, path string
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("lavalink HTTP %d", res.StatusCode)
+		return HTTPError{Status: res.StatusCode}
 	}
 	if out != nil {
 		if e = json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(out); e != nil {
@@ -236,6 +240,19 @@ func (c *Client) Update(ctx context.Context, guild string, body any) error {
 		return e
 	}
 	return c.request(ctx, n, "PATCH", "/v4/sessions/"+url.PathEscape(s)+"/players/"+url.PathEscape(guild), body, nil)
+}
+func (c *Client) Player(ctx context.Context, guild string) (RemotePlayer, error) {
+	n, s, e := c.snapshot()
+	if e != nil {
+		return RemotePlayer{}, e
+	}
+	var p RemotePlayer
+	e = c.request(ctx, n, "GET", "/v4/sessions/"+url.PathEscape(s)+"/players/"+url.PathEscape(guild), nil, &p)
+	var status HTTPError
+	if errors.As(e, &status) && status.Status == http.StatusNotFound {
+		return RemotePlayer{}, nil
+	}
+	return p, e
 }
 func (c *Client) Destroy(ctx context.Context, guild string) error {
 	n, s, e := c.snapshot()

@@ -12,7 +12,7 @@ import (
 // Start a bounded background search while music is still playing. The result
 // is accepted only for the same playback generation.
 func (b *Bot) prefetchAutoplay(guild string, p *player.Player, now time.Time) {
-	if !p.Autoplay || p.Current == nil || p.Paused || p.Loop != "off" ||
+	if !p.Autoplay || p.Current == nil || p.Paused || p.PendingEnd != "" || p.Loop != "off" ||
 		len(p.Queue) != 0 || p.AutoCandidate != nil || p.AutoFetching || now.Before(p.AutoRetryAt) {
 		return
 	}
@@ -53,80 +53,88 @@ func (b *Bot) prefetchAutoplay(guild string, p *player.Player, now time.Time) {
 	}()
 }
 
-// Called with the player locked and an empty queue.
-func (b *Bot) enqueueAutoplay(ctx context.Context, guild string, p *player.Player) bool {
-	if !p.Autoplay || p.Current == nil || len(p.Queue) != 0 {
-		return false
-	}
-	if p.AutoCandidate != nil {
-		item := *p.AutoCandidate
-		p.AutoCandidate = nil
-		if !p.Contains(item.Track) && p.Enqueue(item) == nil {
-			b.log.Info("prefetched autoplay track queued", "guild", guild)
-			return true
+// advancePlayback is the single transition path for natural ends and skips.
+// The caller holds the guild player lock.
+func (b *Bot) advancePlayback(ctx context.Context, guild string, p *player.Player, cause player.Transition) error {
+	var recommendation *player.Item
+	if p.Current != nil && p.Autoplay && len(p.Queue) == 0 && cause != player.Failed &&
+		(cause == player.Skip || p.Loop == "off") {
+		if p.AutoCandidate != nil && !p.Contains(p.AutoCandidate.Track) {
+			item := *p.AutoCandidate
+			recommendation = &item
+		} else {
+			searchCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			item, err := autoplay.Recommend(searchCtx, b.ll, p, b.cfg.SearchPrefix)
+			cancel()
+			if err == nil {
+				recommendation = &item
+			} else {
+				b.log.Warn("autoplay recommendation unavailable", "guild", guild, "source_configured", b.cfg.SearchPrefix != "")
+			}
 		}
 	}
-	searchCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	item, err := autoplay.Recommend(searchCtx, b.ll, p, b.cfg.SearchPrefix)
-	if err != nil {
-		b.log.Warn("autoplay recommendation unavailable", "guild", guild, "source_configured", b.cfg.SearchPrefix != "")
-		return false
-	}
-	if err = p.Enqueue(item); err != nil {
-		b.log.Warn("autoplay queue failed", "guild", guild)
-		return false
-	}
-	b.log.Info("autoplay track queued", "guild", guild)
-	return true
+	return p.Advance(ctx, b.ll, guild, cause, recommendation)
 }
 
-func (b *Bot) nodeEvent(e lavalink.Event) {
-	p := b.players.Get(e.GuildID)
+// finishPlayback retries failed remote transitions without consuming the queue.
+func (b *Bot) finishPlayback(guild string, p *player.Player) {
+	if p.Current == nil || p.PendingEnd == "" {
+		return
+	}
+	previous := *p.Current
+	cause := player.Transition(p.PendingEnd)
+	ctx, cancel := context.WithTimeout(b.ctx, 20*time.Second)
+	defer cancel()
+	if err := b.advancePlayback(ctx, guild, p, cause); err != nil {
+		p.RetryEndAt = time.Now().Add(5 * time.Second)
+		b.log.Warn("advance failed; retrying", "guild", guild)
+		b.renderPlayer(guild, p)
+		return
+	}
+	if cause == player.Finished {
+		if err := b.db.History(ctx, guild, previous); err != nil {
+			b.log.Warn("history write failed", "guild", guild)
+		}
+	}
+	b.persist(ctx, guild, p)
+	b.renderPlayer(guild, p)
+}
+
+func (b *Bot) nodeEvent(e lavalink.Event, received time.Time) {
+	p := b.players.Find(e.GuildID)
+	if p == nil {
+		return
+	}
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
 	if p.Current == nil {
 		return
 	}
 	if e.Op == "playerUpdate" {
-		if !p.Paused {
-			p.Position = e.State.Position
-			p.Updated = time.Now()
-		}
+		p.ApplyUpdate(e.State.Position, e.State.Time, received)
 		return
 	}
 	if e.Op != "event" {
 		return
 	}
-	if e.Track.Encoded != "" && e.Track.Encoded != p.Current.Track.Encoded {
+	if !p.MatchesEvent(e.Track) || p.PendingEnd != "" {
+		return
+	}
+	if e.Type == "TrackStartEvent" {
+		p.Started = true
 		return
 	}
 	if e.Type == "TrackExceptionEvent" || e.Type == "TrackStuckEvent" {
 		b.log.Warn("track playback failed", "guild", e.GuildID, "type", e.Type)
+		p.MarkEnded(string(player.Failed))
+		b.finishPlayback(e.GuildID, p)
 		return
 	}
 	if e.Type != "TrackEndEvent" || (e.Reason != "finished" && e.Reason != "loadFailed") {
 		return
 	}
-	ctx, cancel := context.WithTimeout(b.ctx, 20*time.Second)
-	defer cancel()
-	previous := *p.Current
-	if e.Reason == "finished" && len(p.Queue) == 0 && p.Autoplay && p.Loop == "off" {
-		if !b.enqueueAutoplay(ctx, e.GuildID, p) && p.TextChannel != "" {
-			_, _ = b.session.ChannelMessageSend(p.TextChannel, "Autoplay couldn't find a new related track. Add a song with /play to continue.")
-		}
-	}
-	if err := p.Next(ctx, b.ll, e.GuildID, e.Reason == "finished"); err != nil {
-		b.log.Warn("advance failed", "guild", e.GuildID)
-		return
-	}
-	if e.Reason == "finished" {
-		if err := b.db.History(ctx, e.GuildID, previous); err != nil {
-			b.log.Warn("history write failed", "guild", e.GuildID)
-		}
-	}
-	b.persist(ctx, e.GuildID, p)
-	b.renderPlayer(e.GuildID, p)
+	p.MarkEnded(e.Reason)
+	b.finishPlayback(e.GuildID, p)
 }
 func (b *Bot) maintenance() {
 	tick := time.NewTicker(2 * time.Second)
@@ -138,6 +146,15 @@ func (b *Bot) maintenance() {
 		case now := <-tick.C:
 			for g, p := range b.players.All() {
 				p.Mu.Lock()
+				if !p.VoteActivity.IsZero() && now.Sub(p.VoteActivity) >= player.VoteTTL {
+					p.Votes = nil
+					p.VoteActivity = time.Time{}
+				}
+				b.probePlayback(g, p, now)
+				if p.PendingEnd != "" && !now.Before(p.RetryEndAt) {
+					p.RetryEndAt = now.Add(30 * time.Second)
+					go b.retryEnd(g, p)
+				}
 				b.prefetchAutoplay(g, p, now)
 				if p.VoiceChannel != "" && p.Current == nil && !p.StayConnected && now.Sub(p.LastActivity) > b.cfg.IdleTimeout {
 					ctx, cancel := context.WithTimeout(b.ctx, 4*time.Second)
@@ -148,11 +165,9 @@ func (b *Bot) maintenance() {
 					p.Voice = lavalink.Voice{}
 					p.LyricsActive = false
 				}
-				if p.LyricsActive && p.Current != nil {
+				if p.LyricsActive && p.Current != nil && p.PendingEnd == "" {
 					if p.Lyrics == nil && !p.LyricLoading && !p.LyricTried {
-						p.LyricLoading = true
-						p.LyricTried = true
-						go b.loadLyrics(g, p.Current.Track)
+						b.startLyrics(g, p)
 					}
 					if p.Lyrics != nil {
 						b.renderLyrics(g, p, now)
@@ -166,18 +181,21 @@ func (b *Bot) maintenance() {
 		}
 	}
 }
+
+func (b *Bot) retryEnd(g string, p *player.Player) {
+	p.Mu.Lock()
+	defer p.Mu.Unlock()
+	if p.PendingEnd != "" {
+		b.finishPlayback(g, p)
+	}
+}
 func (b *Bot) disconnect(ctx context.Context, g string, p *player.Player) {
 	_ = b.ll.Destroy(ctx, g)
 	_ = b.session.ChannelVoiceJoinManual(g, "", false, true)
-	p.InvalidateAutoplay()
-	p.Current = nil
+	p.ClearPlayback()
 	p.Queue = nil
 	p.Voice = lavalink.Voice{}
 	p.VoiceChannel = ""
-	p.Paused = false
-	p.Lyrics = nil
-	p.LyricsActive = false
-	p.Touch()
 	b.persist(ctx, g, p)
 	b.voiceMu.Lock()
 	delete(b.voices, g)

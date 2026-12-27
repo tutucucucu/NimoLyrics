@@ -15,8 +15,14 @@ type Info struct {
 	SourceName string `json:"sourceName"`
 }
 type Track struct {
-	Encoded string `json:"encoded"`
-	Info    Info   `json:"info"`
+	Encoded  string         `json:"encoded"`
+	Info     Info           `json:"info"`
+	UserData *TrackUserData `json:"userData,omitempty"`
+}
+
+// PlaybackID identifies an individual play, including repeats of the same track.
+type TrackUserData struct {
+	PlaybackID string `json:"nimoPlaybackId,omitempty"`
 }
 type Voice struct {
 	Token     string `json:"token"`
@@ -31,6 +37,17 @@ type Event struct {
 	Reason  string `json:"reason"`
 	Track   Track  `json:"track"`
 	State   struct {
+		Time      int64 `json:"time"`
+		Position  int64 `json:"position"`
+		Connected bool  `json:"connected"`
+	} `json:"state"`
+}
+
+type RemotePlayer struct {
+	Track  *Track `json:"track"`
+	Paused bool   `json:"paused"`
+	State  struct {
+		Time      int64 `json:"time"`
 		Position  int64 `json:"position"`
 		Connected bool  `json:"connected"`
 	} `json:"state"`

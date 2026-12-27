@@ -39,7 +39,8 @@ func artURL(s string) string {
 }
 func controls(p *player.Player) []discordgo.MessageComponent {
 	btn := func(id, label string, style discordgo.ButtonStyle) discordgo.MessageComponent {
-		return discordgo.Button{CustomID: "nimo:" + id, Label: label, Style: style}
+		disabled := p.Current == nil && id != "queue" && !(id == "previous" && len(p.History) > 0)
+		return discordgo.Button{CustomID: "nimo:" + id, Label: label, Style: style, Disabled: disabled}
 	}
 	pause := "Pause"
 	if p.Paused {
@@ -54,6 +55,11 @@ func playerEmbed(p *player.Player) *discordgo.MessageEmbed {
 	e := &discordgo.MessageEmbed{Title: "NimoLyrics • Music player", Color: 0x8065e9}
 	if p.Current == nil {
 		e.Description = "Nothing is playing."
+		e.Fields = []*discordgo.MessageEmbedField{
+			{Name: "Queue", Value: fmt.Sprint(len(p.Queue)), Inline: true},
+			{Name: "Loop", Value: p.Loop, Inline: true},
+			{Name: "Status", Value: "Idle", Inline: true},
+		}
 		return e
 	}
 	t := p.Current.Track.Info
@@ -84,6 +90,10 @@ func playerEmbed(p *player.Player) *discordgo.MessageEmbed {
 	state := "Playing"
 	if p.Paused {
 		state = "Paused"
+	} else if p.PendingEnd != "" {
+		state = "Waiting for next track"
+	} else if !t.IsStream && t.Length > 0 && pos >= t.Length {
+		state = "Finishing"
 	}
 	e.Fields = []*discordgo.MessageEmbedField{
 		{Name: "Requested by", Value: clip(clean(p.Current.Requester), 100), Inline: true},
@@ -102,16 +112,25 @@ func (b *Bot) renderPlayer(g string, p *player.Player) {
 	edit := discordgo.NewMessageEdit(p.TextChannel, p.MessageID)
 	edit.Embeds = &embeds
 	edit.Components = &components
+	p.PlayerEdit = time.Now()
 	if _, e := b.session.ChannelMessageEditComplex(edit); e != nil {
 		b.log.Debug("player edit failed", "guild", g)
-	} else {
-		p.PlayerEdit = time.Now()
 	}
 }
 func (b *Bot) sendPlayer(g, ch string, p *player.Player) error {
 	msg, e := b.session.ChannelMessageSendComplex(ch, &discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{playerEmbed(p)}, Components: controls(p), AllowedMentions: &discordgo.MessageAllowedMentions{}})
 	if e != nil {
 		return e
+	}
+	// Only the latest player message is kept in sync. Retire the old
+	// controls when moving the interface to a new message.
+	if p.MessageID != "" && p.TextChannel != "" && p.MessageID != msg.ID {
+		edit := discordgo.NewMessageEdit(p.TextChannel, p.MessageID)
+		content := "The music player has moved to a newer message."
+		emptyEmbeds := []*discordgo.MessageEmbed{}
+		emptyComponents := []discordgo.MessageComponent{}
+		edit.Content, edit.Embeds, edit.Components = &content, &emptyEmbeds, &emptyComponents
+		_, _ = b.session.ChannelMessageEditComplex(edit)
 	}
 	p.TextChannel = ch
 	p.MessageID = msg.ID
@@ -203,7 +222,7 @@ func (b *Bot) clearLyricsMessage(p *player.Player, message string) {
 
 // An explicit guild denial overrides both the operator allowlist and supplied text.
 func (b *Bot) lyricsPermission(ctx context.Context, guild, key string) (allowed, denied bool, err error) {
-	allowed, found, err := b.db.LyricsPermission(ctx, guild, key)
+	allowed, found, err := b.lyricStore.LyricsPermission(ctx, guild, key)
 	if err != nil {
 		return false, false, err
 	}
@@ -213,8 +232,42 @@ func (b *Bot) lyricsPermission(ctx context.Context, guild, key string) (allowed,
 	return b.cfg.LyricsCatalogAuthorized || b.cfg.LyricsRights[key], false, nil
 }
 
-func (b *Bot) loadLyrics(g string, t lavalink.Track) {
+// openLyrics is shared by the slash command and the player button. The caller
+// holds the player lock. Repeated requests reuse the guild's active session.
+func (b *Bot) openLyrics(g, channel string, p *player.Player) string {
+	if !p.LyricsActive || p.LyricsChannel == "" {
+		p.LyricsChannel = channel
+		p.LyricsMessage = ""
+		p.LyricEdit = time.Time{}
+	}
+	p.LyricsActive = true
+	if p.Lyrics != nil {
+		b.renderLyrics(g, p, time.Now())
+		return "Lyrics are already open."
+	}
+	if p.LyricLoading {
+		return "Lyrics search is already running."
+	}
+	b.startLyrics(g, p)
+	return "Searching for lyrics…"
+}
+
+// startLyrics is called with the player locked. Both the button and command
+// use this worker, and track transitions cancel it through InvalidateLyrics.
+func (b *Bot) startLyrics(g string, p *player.Player) {
+	if p.Current == nil || p.PendingEnd != "" || p.LyricLoading || p.Lyrics != nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
+	p.LyricGeneration++
+	generation := p.LyricGeneration
+	p.LyricCancel = cancel
+	p.LyricLoading = true
+	p.LyricTried = true
+	go b.loadLyrics(ctx, cancel, g, p.Current.Track, generation)
+}
+
+func (b *Bot) loadLyrics(ctx context.Context, cancel context.CancelFunc, g string, t lavalink.Track, generation uint64) {
 	defer cancel()
 	key := player.Key(t)
 	var doc lyrics.Document
@@ -222,7 +275,7 @@ func (b *Bot) loadLyrics(g string, t lavalink.Track) {
 	allowed, denied, e := b.lyricsPermission(ctx, g, key)
 	var supplied string
 	if e == nil && !denied {
-		supplied, e = b.db.ProvidedLyrics(ctx, g+":"+key)
+		supplied, e = b.lyricStore.ProvidedLyrics(ctx, g+":"+key)
 	}
 	reason := "No matching lyrics were found from the configured providers."
 	if e == nil && !denied && supplied != "" {
@@ -249,9 +302,10 @@ func (b *Bot) loadLyrics(g string, t lavalink.Track) {
 	p := b.players.Get(g)
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
-	if p.Current == nil || player.Key(p.Current.Track) != key {
+	if p.Current == nil || p.LyricGeneration != generation || player.Key(p.Current.Track) != key {
 		return
 	}
+	p.LyricCancel = nil
 	p.LyricLoading = false
 	if !p.LyricsActive {
 		return
@@ -275,6 +329,7 @@ func (b *Bot) loadLyrics(g string, t lavalink.Track) {
 	}
 	p.Lyrics = &doc
 	p.LyricIndex = -2
+	b.renderLyrics(g, p, time.Now())
 }
 func (b *Bot) renderLyrics(g string, p *player.Player, now time.Time) {
 	if p.Lyrics == nil || p.Current == nil {
