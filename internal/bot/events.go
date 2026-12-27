@@ -9,10 +9,62 @@ import (
 	"github.com/nimolyrics/nimolyrics/internal/player"
 )
 
+// Start a bounded background search while music is still playing. The result
+// is accepted only for the same playback generation.
+func (b *Bot) prefetchAutoplay(guild string, p *player.Player, now time.Time) {
+	if !p.Autoplay || p.Current == nil || p.Paused || p.Loop != "off" ||
+		len(p.Queue) != 0 || p.AutoCandidate != nil || p.AutoFetching || now.Before(p.AutoRetryAt) {
+		return
+	}
+	select {
+	case b.autoSlots <- struct{}{}:
+	default:
+		return
+	}
+	current := *p.Current
+	snapshot := &player.Player{State: player.State{
+		Current: &current,
+		History: append([]player.Item(nil), p.History...),
+	}}
+	generation := p.AutoGeneration
+	p.AutoFetching = true
+	go func() {
+		defer func() { <-b.autoSlots }()
+		ctx, cancel := context.WithTimeout(b.ctx, 8*time.Second)
+		defer cancel()
+		item, err := autoplay.Recommend(ctx, b.ll, snapshot, b.cfg.SearchPrefix)
+		p.Mu.Lock()
+		defer p.Mu.Unlock()
+		if generation != p.AutoGeneration {
+			return
+		}
+		p.AutoFetching = false
+		if !p.Autoplay || p.Current == nil || p.Loop != "off" || len(p.Queue) != 0 {
+			return
+		}
+		if err != nil {
+			p.AutoRetryAt = time.Now().Add(30 * time.Second)
+			b.log.Debug("autoplay prefetch unavailable", "guild", guild)
+			return
+		}
+		if !p.Contains(item.Track) {
+			p.AutoCandidate = &item
+		}
+	}()
+}
+
 // Called with the player locked and an empty queue.
 func (b *Bot) enqueueAutoplay(ctx context.Context, guild string, p *player.Player) bool {
 	if !p.Autoplay || p.Current == nil || len(p.Queue) != 0 {
 		return false
+	}
+	if p.AutoCandidate != nil {
+		item := *p.AutoCandidate
+		p.AutoCandidate = nil
+		if !p.Contains(item.Track) && p.Enqueue(item) == nil {
+			b.log.Info("prefetched autoplay track queued", "guild", guild)
+			return true
+		}
 	}
 	searchCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -86,6 +138,7 @@ func (b *Bot) maintenance() {
 		case now := <-tick.C:
 			for g, p := range b.players.All() {
 				p.Mu.Lock()
+				b.prefetchAutoplay(g, p, now)
 				if p.VoiceChannel != "" && p.Current == nil && !p.StayConnected && now.Sub(p.LastActivity) > b.cfg.IdleTimeout {
 					ctx, cancel := context.WithTimeout(b.ctx, 4*time.Second)
 					_ = b.ll.Destroy(ctx, g)
@@ -116,6 +169,7 @@ func (b *Bot) maintenance() {
 func (b *Bot) disconnect(ctx context.Context, g string, p *player.Player) {
 	_ = b.ll.Destroy(ctx, g)
 	_ = b.session.ChannelVoiceJoinManual(g, "", false, true)
+	p.InvalidateAutoplay()
 	p.Current = nil
 	p.Queue = nil
 	p.Voice = lavalink.Voice{}

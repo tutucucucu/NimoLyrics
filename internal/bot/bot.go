@@ -33,6 +33,7 @@ type Bot struct {
 	once       sync.Once
 	voiceMu    sync.Mutex
 	voices     map[string]*voiceSlot
+	autoSlots  chan struct{}
 	botID      string
 	readyCount int
 }
@@ -45,7 +46,7 @@ func New(ctx context.Context, c config.Config, db *database.DB, log *slog.Logger
 	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildVoiceStates
 	enabled := map[lyrics.Provider]bool{lyrics.Better: c.LyricsProviders["better"], lyrics.Unison: c.LyricsProviders["unison"], lyrics.QQ: c.LyricsProviders["qq"], lyrics.LRCLIB: c.LyricsProviders["lrclib"]}
 	child, cancel := context.WithCancel(ctx)
-	b := &Bot{cfg: c, log: log, db: db, ll: lavalink.New(c.Nodes, log), lyrics: lyrics.NewEngine(enabled, c.BetterKey), players: player.NewManager(), session: s, ctx: child, cancel: cancel, voices: map[string]*voiceSlot{}}
+	b := &Bot{cfg: c, log: log, db: db, ll: lavalink.New(c.Nodes, log), lyrics: lyrics.NewEngine(enabled, c.BetterKey), players: player.NewManager(), session: s, ctx: child, cancel: cancel, voices: map[string]*voiceSlot{}, autoSlots: make(chan struct{}, 2)}
 	s.AddHandler(b.ready)
 	s.AddHandler(b.voiceState)
 	s.AddHandler(b.voiceServer)

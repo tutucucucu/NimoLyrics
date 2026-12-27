@@ -317,7 +317,11 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		p.Queue = nil
 		changed = true
 	case "autoplay":
-		p.Autoplay = opts.boolean("enabled")
+		enabled := opts.boolean("enabled")
+		if p.Autoplay != enabled {
+			p.InvalidateAutoplay()
+		}
+		p.Autoplay = enabled
 		err = b.saveSettings(ctx, g, p)
 		changed = err == nil
 		message = fmt.Sprintf("Autoplay: %t", p.Autoplay)

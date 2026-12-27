@@ -52,6 +52,20 @@ type State struct {
 type Player struct {
 	Mu sync.Mutex
 	State
+	// Autoplay candidates are kept outside the user queue until needed.
+	AutoCandidate  *Item
+	AutoFetching   bool
+	AutoGeneration uint64
+	AutoRetryAt    time.Time
+}
+
+// InvalidateAutoplay discards results from the previous playback generation.
+// The caller must hold Mu.
+func (p *Player) InvalidateAutoplay() {
+	p.AutoGeneration++
+	p.AutoCandidate = nil
+	p.AutoFetching = false
+	p.AutoRetryAt = time.Time{}
 }
 
 func New() *Player {
@@ -124,6 +138,7 @@ func (p *Player) Start(ctx context.Context, ll *lavalink.Client, guild string, i
 	if err := ll.Update(ctx, guild, body); err != nil {
 		return err
 	}
+	p.InvalidateAutoplay()
 	p.Current = &item
 	p.Position = position
 	p.Updated = time.Now()
@@ -210,6 +225,7 @@ func (p *Player) Stop(ctx context.Context, ll *lavalink.Client, guild string) er
 	if err := ll.Update(ctx, guild, map[string]any{"track": map[string]any{"encoded": nil}}); err != nil {
 		return err
 	}
+	p.InvalidateAutoplay()
 	p.Current = nil
 	p.Queue = nil
 	p.Position = 0
