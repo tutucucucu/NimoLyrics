@@ -30,6 +30,7 @@ func TestPostgresIntegration(t *testing.T) {
 		_, _ = db.pool.Exec(context.Background(), "DELETE FROM queue_snapshots WHERE guild_id=$1", id)
 		_, _ = db.pool.Exec(context.Background(), "DELETE FROM listening_history WHERE guild_id=$1", id)
 		_, _ = db.pool.Exec(context.Background(), "DELETE FROM provided_lyrics WHERE track_key=$1", id)
+		_, _ = db.pool.Exec(context.Background(), "DELETE FROM lyrics_permissions WHERE guild_id IN ($1,$2)", id, id+"-other")
 	}()
 	s := Settings{Autoplay: true, Volume: 42, DJRoles: []string{"role"}}
 	if e = db.SaveSettings(ctx, id, s); e != nil {
@@ -59,5 +60,23 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 	if e = db.PutLyrics(ctx, id, "[00:01.00]Paper sails", id); e != nil {
 		t.Fatal(e)
+	}
+	if _, found, e := db.LyricsPermission(ctx, id, "fixture:1"); e != nil || found {
+		t.Fatal("unexpected permission", found, e)
+	}
+	if e = db.SetLyricsPermission(ctx, id, "fixture:1", id, true); e != nil {
+		t.Fatal(e)
+	}
+	if allowed, found, e := db.LyricsPermission(ctx, id, "fixture:1"); e != nil || !found || !allowed {
+		t.Fatal("permission not saved", allowed, found, e)
+	}
+	if _, found, e := db.LyricsPermission(ctx, id+"-other", "fixture:1"); e != nil || found {
+		t.Fatal("permission leaked across guilds", found, e)
+	}
+	if e = db.SetLyricsPermission(ctx, id, "fixture:1", id, false); e != nil {
+		t.Fatal(e)
+	}
+	if allowed, found, e := db.LyricsPermission(ctx, id, "fixture:1"); e != nil || !found || allowed {
+		t.Fatal("permission not revoked", allowed, found, e)
 	}
 }

@@ -191,20 +191,60 @@ func lyricEmbed(d *lyrics.Document, index int) *discordgo.MessageEmbed {
 	}
 	return e
 }
+func (b *Bot) clearLyricsMessage(p *player.Player, message string) {
+	edit := discordgo.NewMessageEdit(p.LyricsChannel, p.LyricsMessage)
+	emptyEmbeds := []*discordgo.MessageEmbed{}
+	emptyComponents := []discordgo.MessageComponent{}
+	edit.Content = &message
+	edit.Embeds = &emptyEmbeds
+	edit.Components = &emptyComponents
+	_, _ = b.session.ChannelMessageEditComplex(edit)
+}
+
+// An explicit guild denial overrides both the operator allowlist and supplied text.
+func (b *Bot) lyricsPermission(ctx context.Context, guild, key string) (allowed, denied bool, err error) {
+	allowed, found, err := b.db.LyricsPermission(ctx, guild, key)
+	if err != nil {
+		return false, false, err
+	}
+	if found {
+		return allowed, !allowed, nil
+	}
+	return b.cfg.LyricsRights[key], false, nil
+}
+
 func (b *Bot) loadLyrics(g string, t lavalink.Track) {
 	ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
 	defer cancel()
 	key := player.Key(t)
 	var doc lyrics.Document
 	var err error
-	supplied, e := b.db.ProvidedLyrics(ctx, g+":"+key)
-	if e == nil && supplied != "" {
+	allowed, denied, e := b.lyricsPermission(ctx, g, key)
+	var supplied string
+	if e == nil && !denied {
+		supplied, e = b.db.ProvidedLyrics(ctx, g+":"+key)
+	}
+	reason := "No matching lyrics were found from the configured providers."
+	if e == nil && !denied && supplied != "" {
 		doc, err = lyrics.Parse(supplied, t.Info.Length)
 		doc.Provider = "User-provided"
-	} else if e == nil && b.cfg.LyricsRights[key] {
+	} else if e == nil && allowed {
 		doc, err = b.lyrics.Fetch(ctx, lyrics.Query{Title: t.Info.Title, Artist: t.Info.Author, Album: t.Info.Album, Duration: t.Info.Length, Key: key}, true)
 	} else {
 		err = fmt.Errorf("lyrics not authorized")
+		reason = "No lyrics permission recorded for this track. A server manager can use /lyrics authorize:True if they have permission to retrieve and display it."
+	}
+	if e != nil {
+		err = e
+		reason = "Lyrics storage is temporarily unavailable."
+	} else if !denied && supplied == "" && allowed {
+		enabled := false
+		for _, on := range b.lyrics.Enabled {
+			enabled = enabled || on
+		}
+		if !enabled {
+			reason = "Lyrics providers are disabled. Ask the bot operator to configure them."
+		}
 	}
 	p := b.players.Get(g)
 	p.Mu.Lock()
@@ -213,21 +253,23 @@ func (b *Bot) loadLyrics(g string, t lavalink.Track) {
 		return
 	}
 	p.LyricLoading = false
+	if !p.LyricsActive {
+		return
+	}
+	// Recheck after the network request in case permission changed while fetching.
+	_, revoked, permissionErr := b.lyricsPermission(ctx, g, key)
+	if revoked || permissionErr != nil {
+		err = fmt.Errorf("lyrics permission unavailable")
+		reason = "Lyrics permission is unavailable for this track."
+	}
 	if err != nil || len(doc.Lines) == 0 {
 		b.log.Debug("lyrics unavailable", "guild", g)
 		if p.LyricsActive && p.LyricsMessage == "" {
-			if msg, e := b.session.ChannelMessageSend(p.LyricsChannel, "No authorized lyrics are available for this track."); e == nil {
+			if msg, e := b.session.ChannelMessageSend(p.LyricsChannel, reason); e == nil {
 				p.LyricsMessage = msg.ID
 			}
 		} else if p.LyricsActive {
-			msg := "No authorized lyrics are available for this track."
-			emptyEmbeds := []*discordgo.MessageEmbed{}
-			emptyComponents := []discordgo.MessageComponent{}
-			edit := discordgo.NewMessageEdit(p.LyricsChannel, p.LyricsMessage)
-			edit.Content = &msg
-			edit.Embeds = &emptyEmbeds
-			edit.Components = &emptyComponents
-			_, _ = b.session.ChannelMessageEditComplex(edit)
+			b.clearLyricsMessage(p, reason)
 		}
 		return
 	}

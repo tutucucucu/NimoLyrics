@@ -76,7 +76,33 @@ func (d *DB) Migrate(ctx context.Context) error {
 			return e
 		}
 	}
+	if e = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM nimolyrics_migrations WHERE version=2)").Scan(&exists); e != nil {
+		return e
+	}
+	if !exists {
+		if _, e = tx.Exec(ctx, migrations.LyricsPermissions); e != nil {
+			return e
+		}
+		if _, e = tx.Exec(ctx, "INSERT INTO nimolyrics_migrations(version) VALUES(2)"); e != nil {
+			return e
+		}
+	}
 	return tx.Commit(ctx)
+}
+
+// LyricsPermission returns a guild's explicit decision for a track, if present.
+func (d *DB) LyricsPermission(ctx context.Context, guild, key string) (allowed, found bool, err error) {
+	err = d.pool.QueryRow(ctx, "SELECT allowed FROM lyrics_permissions WHERE guild_id=$1 AND track_key=$2", guild, key).Scan(&allowed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	return allowed, err == nil, err
+}
+
+func (d *DB) SetLyricsPermission(ctx context.Context, guild, key, user string, allowed bool) error {
+	_, err := d.pool.Exec(ctx, `INSERT INTO lyrics_permissions(guild_id,track_key,allowed,updated_by) VALUES($1,$2,$3,$4)
+ ON CONFLICT(guild_id,track_key) DO UPDATE SET allowed=EXCLUDED.allowed,updated_by=EXCLUDED.updated_by,updated_at=now()`, guild, key, allowed, user)
+	return err
 }
 func (d *DB) Settings(ctx context.Context, g string) (Settings, error) {
 	s := Settings{Volume: 100}

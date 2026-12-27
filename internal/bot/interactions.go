@@ -353,6 +353,34 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			err = errors.New("nothing is playing")
 			break
 		}
+		if opts.has("authorize") {
+			if !admin {
+				err = errors.New("Manage Server permission required")
+				break
+			}
+			if opts.has("text") || opts.has("authorized") {
+				err = errors.New("change lyrics permission separately from supplying text")
+				break
+			}
+			allowed := opts.boolean("authorize")
+			err = b.db.SetLyricsPermission(ctx, g, player.Key(p.Current.Track), user, allowed)
+			if err != nil {
+				break
+			}
+			p.Lyrics = nil
+			p.LyricTried = false
+			p.LyricsActive = false
+			if p.LyricsMessage != "" && p.LyricsChannel != "" {
+				b.clearLyricsMessage(p, "Lyrics display stopped after a permission change.")
+			}
+			p.LyricsMessage = ""
+			if allowed {
+				message = "Permission recorded for this track in this server. Use /lyrics to look it up. Only confirm if you have the rights to retrieve and display it."
+			} else {
+				message = "Lyrics permission revoked for this track in this server."
+			}
+			break
+		}
 		if opts.has("text") {
 			if !dj || (!admin && len(p.SettingsRoles) == 0) || !opts.boolean("authorized") {
 				err = errors.New("DJ access and confirmation of rights are required")
@@ -487,6 +515,7 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 func publicError(err error) string {
 	switch err.Error() {
 	case "provide an attachment alone and confirm audio rights",
+		"change lyrics permission separately from supplying text",
 		"provide an audio attachment up to 25 MiB",
 		"join a voice channel first", "join the bot's voice channel first",
 		"provide an audio query or attachment", "no tracks found",

@@ -33,7 +33,7 @@ func Definitions() []*discordgo.ApplicationCommand {
 		{"clear", "Clear the waiting queue", nil},
 		{"autoplay", "Set server autoplay", []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionBoolean, Name: "enabled", Description: "Enable autoplay", Required: true}}},
 		{"nowplaying", "Show the interactive player", nil},
-		{"lyrics", "Show synchronized lyrics or supply authorized lyrics", []*discordgo.ApplicationCommandOption{str("text", "Your authorized lyrics in LRC or plain text", false), {Type: discordgo.ApplicationCommandOptionBoolean, Name: "authorized", Description: "Confirm permission to display supplied lyrics", Required: false}}},
+		{"lyrics", "Show synchronized lyrics or supply authorized lyrics", []*discordgo.ApplicationCommandOption{str("text", "Your authorized lyrics in LRC or plain text", false), {Type: discordgo.ApplicationCommandOptionBoolean, Name: "authorized", Description: "Confirm permission to display supplied lyrics", Required: false}, {Type: discordgo.ApplicationCommandOptionBoolean, Name: "authorize", Description: "Confirm or revoke this server's permission to retrieve and display lyrics", Required: false}}},
 		{"filter", "Set audio filter", []*discordgo.ApplicationCommandOption{choice("mode", "Filter mode", "off", "bass", "nightcore")}},
 		{"playlist", "Manage your personal playlists", []*discordgo.ApplicationCommandOption{choice("action", "Playlist action", "list", "save", "play", "delete"), str("name", "Playlist name", false)}},
 		{"247", "Set persistent voice connection", []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionBoolean, Name: "enabled", Description: "Keep the voice connection", Required: true}}},

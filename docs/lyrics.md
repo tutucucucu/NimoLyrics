@@ -1,6 +1,15 @@
 # Lyrics, rights and attribution
 
-Provider order is Better Lyrics, Unison, Better Lyrics QQ, LRCLIB, then the plain text returned by the last usable provider or user-provided text. Every external provider is disabled until explicitly enabled. A track must also be on the operator's rights allowlist. A user-provided upload is scoped to its guild and requires an authorization confirmation.
+Provider order is Better Lyrics, Unison, Better Lyrics QQ, LRCLIB, then available plain text. Every external provider is disabled until explicitly enabled. A track requires an operator allowlist entry or a guild permission attestation. User-provided text is scoped to its guild and requires an authorization confirmation.
+
+While a track is playing, a member with Manage Server permission can use
+`/lyrics authorize:True` to record permission for that track in that server.
+Only do this if the server has permission to retrieve and display the lyrics.
+Then run `/lyrics` to display them. Use `/lyrics authorize:False` to revoke
+permission. A guild denial overrides the operator allowlist and supplied text.
+The permission is an attestation, not a license from a provider. Provider terms
+still apply. The operator can alternatively set `LYRICS_AUTHORIZED_TRACKS`
+to a comma-separated list of authorized track keys.
 
 The official [Better Lyrics API](https://docs.betterlyrics.org/reference/get-lyrics) serves TTML from `/getLyrics` and QRC from `/qq/getLyrics`. The app sends title, artist, album and duration. A missing album can reduce cache hits. The public API may return 401 for uncached TTML. The bot respects 429 and Retry-After and never uses internal extension endpoints. Better Lyrics is linked in the credits.
 
