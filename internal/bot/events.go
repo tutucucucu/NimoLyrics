@@ -83,6 +83,7 @@ func (b *Bot) finishPlayback(guild string, p *player.Player) {
 	}
 	previous := *p.Current
 	cause := player.Transition(p.PendingEnd)
+	failureHint := p.FailureHint
 	ctx, cancel := context.WithTimeout(b.ctx, 20*time.Second)
 	defer cancel()
 	if err := b.advancePlayback(ctx, guild, p, cause); err != nil {
@@ -97,7 +98,7 @@ func (b *Bot) finishPlayback(guild string, p *player.Player) {
 		}
 	}
 	if cause == player.Failed && p.Current == nil && p.TextChannel != "" {
-		_, _ = b.session.ChannelMessageSend(p.TextChannel, "Lavalink couldn't play this track. Try another track or source.")
+		_, _ = b.session.ChannelMessageSend(p.TextChannel, playbackFailureMessage(failureHint))
 	}
 	b.persist(ctx, guild, p)
 	b.renderPlayer(guild, p)
@@ -110,6 +111,10 @@ func (b *Bot) nodeEvent(e lavalink.Event, received time.Time) {
 	}
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
+	if e.Op == "event" && e.Type == "WebSocketClosedEvent" {
+		b.log.Warn("lavalink voice websocket closed", "guild", e.GuildID, "code", e.Code)
+		return
+	}
 	if p.Current == nil {
 		return
 	}
@@ -128,10 +133,12 @@ func (b *Bot) nodeEvent(e lavalink.Event, received time.Time) {
 		return
 	}
 	if e.Type == "TrackExceptionEvent" || e.Type == "TrackStuckEvent" {
-		b.log.Warn("track playback failed", "guild", e.GuildID, "type", e.Type)
-		if b.retryEarlyTrack(e.GuildID, p) {
+		kind := playbackFailureKind(e.Exception.Message, e.Exception.Cause)
+		b.log.Warn("playback_failure", "guild", e.GuildID, "type", e.Type, "category", kind)
+		if (kind == "unknown" || kind == "source_timeout") && b.retryEarlyTrack(e.GuildID, p) {
 			return
 		}
+		p.FailureHint = kind
 		p.MarkEnded(string(player.Failed))
 		b.finishPlayback(e.GuildID, p)
 		return
@@ -146,6 +153,13 @@ func (b *Bot) nodeEvent(e lavalink.Event, received time.Time) {
 	reason := e.Reason
 	if early {
 		reason = string(player.Failed)
+	}
+	if reason == string(player.Failed) {
+		p.FailureHint = "load_failed"
+		if early {
+			p.FailureHint = "early_end"
+		}
+		b.log.Warn("playback_failure", "guild", e.GuildID, "type", e.Type, "reason", e.Reason, "category", p.FailureHint)
 	}
 	p.MarkEnded(reason)
 	b.finishPlayback(e.GuildID, p)

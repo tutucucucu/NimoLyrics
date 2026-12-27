@@ -31,12 +31,18 @@ type Voice struct {
 	ChannelID string `json:"channelId"`
 }
 type Event struct {
-	Op      string `json:"op"`
-	Type    string `json:"type"`
-	GuildID string `json:"guildId"`
-	Reason  string `json:"reason"`
-	Track   Track  `json:"track"`
-	State   struct {
+	Op        string `json:"op"`
+	Type      string `json:"type"`
+	GuildID   string `json:"guildId"`
+	Reason    string `json:"reason"`
+	Track     Track  `json:"track"`
+	Code      int    `json:"code"`
+	Exception struct {
+		Message  string `json:"message"`
+		Cause    string `json:"cause"`
+		Severity string `json:"severity"`
+	} `json:"exception"`
+	State struct {
 		Time      int64 `json:"time"`
 		Position  int64 `json:"position"`
 		Connected bool  `json:"connected"`

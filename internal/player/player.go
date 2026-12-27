@@ -75,6 +75,7 @@ type Player struct {
 	ProbeInFlight   bool
 	EarlyRetries    int
 	PlaybackBegan   time.Time
+	FailureHint     string
 	startAttempt    *startAttempt
 }
 
@@ -122,6 +123,7 @@ func (p *Player) resetPlayback() {
 	p.ProbeInFlight = false
 	p.EarlyRetries = 0
 	p.PlaybackBegan = time.Time{}
+	p.FailureHint = ""
 	p.startAttempt = nil
 }
 
