@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,6 +27,15 @@ func Open(ctx context.Context, dsn string) (*DB, error) {
 	cfg.MaxConns = 2
 	cfg.MinConns = 0
 	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	if schema := os.Getenv("DATABASE_SCHEMA"); schema != "" {
+		if schema != "nimolyrics" {
+			return nil, errors.New("invalid database schema")
+		}
+		cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+			_, err := conn.Exec(ctx, "SET search_path TO nimolyrics, pg_catalog")
+			return err
+		}
+	}
 	pool, e := pgxpool.NewWithConfig(ctx, cfg)
 	if e != nil {
 		return nil, errors.New("database initialization failed")
