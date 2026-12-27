@@ -86,16 +86,34 @@ func (b *Bot) ready(s *discordgo.Session, r *discordgo.Ready) {
 	}
 	b.once.Do(func() {
 		go b.ll.Run(b.ctx, r.User.ID, b.restore, func(e lavalink.Event) { go b.nodeEvent(e) })
-		go func() {
-			for i := 0; i < 30 && !b.ll.Ready() && b.ctx.Err() == nil; i++ {
-				time.Sleep(time.Second)
-			}
-			if _, e := s.ApplicationCommandBulkOverwrite(r.User.ID, b.cfg.GuildID, commands.Definitions()); e != nil {
-				b.log.Warn("command registration failed")
-			}
-		}()
+		go b.syncCommands(s, r.User.ID)
 	})
 	b.log.Info("discord gateway ready")
+}
+
+func (b *Bot) syncCommands(s *discordgo.Session, appID string) {
+	delay := 5 * time.Second
+	for b.ctx.Err() == nil {
+		result, err := commands.Sync(s, appID, b.cfg.GuildID, commands.Definitions())
+		if err == nil {
+			b.log.Info("discord commands synchronized", "created", result.Created, "updated", result.Updated, "unchanged", result.Unchanged)
+			return
+		}
+		b.log.Warn("command synchronization failed", "retry_in", delay.String())
+		timer := time.NewTimer(delay)
+		select {
+		case <-b.ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		if delay < time.Minute {
+			delay *= 2
+			if delay > time.Minute {
+				delay = time.Minute
+			}
+		}
+	}
 }
 func (b *Bot) voiceState(_ *discordgo.Session, e *discordgo.VoiceStateUpdate) {
 	if e.VoiceState == nil {
