@@ -21,12 +21,15 @@ func Definitions() []*discordgo.ApplicationCommand {
 		filter.Choices = append(filter.Choices, &discordgo.ApplicationCommandOptionChoice{Name: p.Name, Value: p.ID})
 	}
 	filter.Required = false
+	insert := integer("insert", "Queue position, 1 plays next (default: append)", false)
+	minInsert := float64(1)
+	insert.MinValue, insert.MaxValue = &minInsert, 201
 	type def struct {
 		name, desc string
 		opts       []*discordgo.ApplicationCommandOption
 	}
 	defs := []def{
-		{"play", "Play an audio attachment, URL or search", []*discordgo.ApplicationCommandOption{filter, str("query", "Audio URL or search", false), {Type: discordgo.ApplicationCommandOptionAttachment, Name: "audio", Description: "Your audio attachment"}, str("album", "Album name for lyrics matching", false)}},
+		{"play", "Play an audio attachment, URL or search", []*discordgo.ApplicationCommandOption{filter, str("query", "Audio URL or search", false), insert, {Type: discordgo.ApplicationCommandOptionAttachment, Name: "audio", Description: "Your audio attachment"}, str("album", "Album name for lyrics matching", false)}},
 		{"pause", "Pause playback", nil}, {"resume", "Resume playback", nil}, {"skip", "Skip the current track", nil},
 		{"previous", "Play the previous track", nil}, {"stop", "Stop playback and clear the queue", nil},
 		{"queue", "Show the queue", nil}, {"shuffle", "Shuffle the queue", nil},

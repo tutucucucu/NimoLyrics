@@ -12,6 +12,7 @@ import (
 type searchRequest struct {
 	query, album, user, guild string
 	expires                   time.Time
+	insert                    int
 }
 
 func (b *Bot) takeSearch(id, user, guild string) (searchRequest, bool) {
@@ -67,7 +68,7 @@ func (b *Bot) offerSearch(ctx context.Context, i *discordgo.InteractionCreate, o
 			}
 			delete(b.searches, oldest)
 		}
-		b.searches[i.ID] = searchRequest{opts.text("query"), opts.text("album"), i.Member.User.ID, i.GuildID, now.Add(5 * time.Minute)}
+		b.searches[i.ID] = searchRequest{query: opts.text("query"), album: opts.text("album"), user: i.Member.User.ID, guild: i.GuildID, expires: now.Add(5 * time.Minute), insert: opts.num("insert")}
 		b.searchMu.Unlock()
 		components = []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.SelectMenu{CustomID: "nimo:search:" + i.ID, Placeholder: "Cari di sumber lain", MaxValues: 1, Options: choices},

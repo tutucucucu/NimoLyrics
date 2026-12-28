@@ -176,10 +176,24 @@ func (p *Player) Remember(item Item) {
 	}
 }
 func (p *Player) Enqueue(items ...Item) error {
+	return p.Insert(len(p.Queue)+1, items...)
+}
+
+// Insert uses one-based positions in the waiting queue. The caller holds Mu.
+func (p *Player) Insert(position int, items ...Item) error {
+	if position < 1 || position > len(p.Queue)+1 {
+		return errors.New("invalid queue position")
+	}
 	if len(p.Queue)+len(items) > 200 {
 		return errors.New("queue limit is 200 tracks")
 	}
-	p.Queue = append(p.Queue, items...)
+	// Copy the input first so callers can insert a slice of the current queue.
+	added := append([]Item(nil), items...)
+	index := position - 1
+	oldLen := len(p.Queue)
+	p.Queue = append(p.Queue, added...)
+	copy(p.Queue[index+len(added):], p.Queue[index:oldLen])
+	copy(p.Queue[index:], added)
 	p.Touch()
 	return nil
 }

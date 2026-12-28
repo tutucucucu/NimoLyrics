@@ -56,6 +56,38 @@ func displayTrackArtist(t lavalink.Info) string {
 	}
 	return artist
 }
+
+func trackAddedEmbed(item player.Item, count, position int, startsNow bool) *discordgo.MessageEmbed {
+	t := item.Track.Info
+	placement := fmt.Sprintf("#%d in queue", position)
+	if startsNow {
+		placement = "Playing now"
+	}
+	duration := stampTime(t.Length)
+	if t.IsStream {
+		duration = "Live"
+	}
+	e := &discordgo.MessageEmbed{
+		Title:       "Track added",
+		Description: "**" + clip(clean(displayTrackTitle(t)), 180) + "**\n" + clip(clean(displayTrackArtist(t)), 120),
+		Color:       0x8065e9,
+		Footer:      sourceBrand(t.SourceName, item.SearchProvider),
+		Fields: []*discordgo.MessageEmbedField{
+			{Name: "Duration", Value: duration, Inline: true},
+			{Name: "Position", Value: placement, Inline: true},
+			{Name: "Requested by", Value: clip(clean(item.Requester), 100), Inline: true},
+		},
+	}
+	if count > 1 {
+		e.Title = fmt.Sprintf("%d tracks added", count)
+		e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "Tracks", Value: fmt.Sprintf("First track shown · %d more added", count-1)})
+	}
+	if artwork := artURL(t.ArtworkURL); artwork != "" {
+		e.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: artwork}
+	}
+	return e
+}
+
 func controls(p *player.Player) []discordgo.MessageComponent {
 	disabled := func(id string) bool {
 		return p.Current == nil && id != "queue" && !(id == "previous" && len(p.History) > 0)

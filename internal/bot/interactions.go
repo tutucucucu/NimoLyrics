@@ -85,6 +85,9 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			return
 		}
 		name = "play"
+		if r.insert != 0 {
+			opts["insert"] = &discordgo.ApplicationCommandInteractionDataOption{Name: "insert", Type: discordgo.ApplicationCommandOptionInteger, Value: int64(r.insert)}
+		}
 		for key, value := range map[string]string{"query": r.query, "album": r.album, "filter": values[0]} {
 			opts[key] = &discordgo.ApplicationCommandInteractionDataOption{Name: key, Type: discordgo.ApplicationCommandOptionString, Value: value}
 		}
@@ -147,6 +150,7 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 	}
 	var err error
 	message := "Done."
+	var responseCard *discordgo.MessageEmbed
 	changed := false
 	switch name {
 	case "play":
@@ -251,9 +255,6 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 				tracks[j].Info.Album = clip(album, 200)
 			}
 		}
-		if err = b.ensureVoice(ctx, g, vs.ChannelID, p); err != nil {
-			break
-		}
 		items := make([]player.Item, 0, len(tracks))
 		for _, t := range tracks {
 			if t.Encoded != "" {
@@ -264,10 +265,27 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			err = errors.New("no playable tracks")
 			break
 		}
-		if len(p.Queue)+len(items) > 201 {
+		position := len(p.Queue) + 1
+		if opts.has("insert") {
+			position = opts.num("insert")
+		}
+		if position < 1 || position > len(p.Queue)+1 {
+			err = errors.New("invalid queue position")
+			break
+		}
+		waiting := len(items)
+		startsNow := p.Current == nil
+		if startsNow {
+			waiting--
+		}
+		if len(p.Queue)+waiting > 200 {
 			err = errors.New("queue limit is 200 tracks")
 			break
 		}
+		if err = b.ensureVoice(ctx, g, vs.ChannelID, p); err != nil {
+			break
+		}
+		first, addedCount := items[0], len(items)
 		if p.Current == nil {
 			err = p.Start(ctx, b.ll, g, items[0], 0)
 			if err != nil {
@@ -275,13 +293,14 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			}
 			items = items[1:]
 		}
-		err = p.Enqueue(items...)
+		err = p.Insert(position, items...)
 		changed = err == nil
 		if err == nil {
 			if e := b.sendPlayer(g, i.ChannelID, p); e != nil {
 				b.log.Debug("player message failed", "guild", g)
 			}
-			message = "Track added."
+			responseCard = trackAddedEmbed(first, addedCount, position, startsNow)
+			message = ""
 		}
 	case "pause", "resume":
 		pause := name == "pause"
@@ -519,6 +538,11 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 	if changed {
 		b.persist(ctx, g, p)
 		b.renderPlayer(g, p)
+	}
+	if responseCard != nil {
+		embeds := []*discordgo.MessageEmbed{responseCard}
+		_, _ = s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &message, Embeds: &embeds, AllowedMentions: &discordgo.MessageAllowedMentions{}})
+		return
 	}
 	reply(clip(message, 1800))
 }
