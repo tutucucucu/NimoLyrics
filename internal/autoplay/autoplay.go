@@ -3,6 +3,7 @@ package autoplay
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"unicode"
 
@@ -20,10 +21,12 @@ func Recommend(ctx context.Context, ll Loader, p *player.Player, prefix string) 
 		return player.Item{}, errors.New("no authorized recommendation source")
 	}
 	artist := strings.TrimSpace(p.Current.Track.Info.Author)
-	if artist != "" {
+	refreshBudget := 2
+	if knownMetadata(artist) {
 		for _, query := range []string{artist, artist + " songs"} {
 			tracks, err := ll.Load(ctx, prefix+query)
 			if err == nil {
+				refreshMetadata(ctx, ll, tracks, &refreshBudget)
 				if item, ok := selectTrack(tracks, p, artist, ""); ok {
 					return item, nil
 				}
@@ -34,12 +37,61 @@ func Recommend(ctx context.Context, ll Loader, p *player.Player, prefix string) 
 	if genre != "" {
 		tracks, err := ll.Load(ctx, prefix+genre)
 		if err == nil {
+			refreshMetadata(ctx, ll, tracks, &refreshBudget)
 			if item, ok := selectTrack(tracks, p, "", genre); ok {
 				return item, nil
 			}
 		}
 	}
 	return player.Item{}, errors.New("no relevant new tracks")
+}
+
+// Re-resolve incomplete results only through the same configured node and
+// recognized HTTPS source URLs. Keep the original encoded playable track.
+func refreshMetadata(ctx context.Context, ll Loader, tracks []lavalink.Track, budget *int) {
+	for i := range tracks {
+		t := &tracks[i]
+		if *budget <= 0 || ctx.Err() != nil {
+			return
+		}
+		if (knownMetadata(t.Info.Title) && knownMetadata(t.Info.Author)) || !sourceURL(t.Info.SourceName, t.Info.URI) {
+			continue
+		}
+		*budget--
+		resolved, err := ll.Load(ctx, t.Info.URI)
+		if err != nil {
+			continue
+		}
+		for _, candidate := range resolved {
+			if t.Info.Identifier == "" || candidate.Info.Identifier != t.Info.Identifier ||
+				candidate.Info.SourceName != t.Info.SourceName {
+				continue
+			}
+			if !knownMetadata(t.Info.Title) && knownMetadata(candidate.Info.Title) {
+				t.Info.Title = candidate.Info.Title
+			}
+			if !knownMetadata(t.Info.Author) && knownMetadata(candidate.Info.Author) {
+				t.Info.Author = candidate.Info.Author
+			}
+			break
+		}
+	}
+}
+
+func sourceURL(source, raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	switch source {
+	case "youtube":
+		return host == "youtube.com" || host == "www.youtube.com" || host == "music.youtube.com" || host == "youtu.be"
+	case "soundcloud":
+		return host == "soundcloud.com" || host == "www.soundcloud.com"
+	default:
+		return false
+	}
 }
 
 // Music sources often append channel labels to artist names.
@@ -60,6 +112,16 @@ func titleKey(s string) string {
 		s = strings.TrimSuffix(s, suffix)
 	}
 	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }), " ")
+}
+
+// Placeholder metadata cannot be used as an artist search seed.
+func knownMetadata(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "unknown", "unknown title", "unknown artist", "unknown track", "n/a", "null":
+		return false
+	default:
+		return true
+	}
 }
 
 func duplicateRecording(t lavalink.Track, p *player.Player) bool {
@@ -86,7 +148,10 @@ func duplicateRecording(t lavalink.Track, p *player.Player) bool {
 
 func selectTrack(tracks []lavalink.Track, p *player.Player, artist, genre string) (player.Item, bool) {
 	for _, t := range tracks {
-		if t.Encoded == "" || t.Info.IsStream || p.Contains(t) || duplicateRecording(t, p) {
+		// A source may omit the title while still providing a playable ID.
+		// Keep such tracks when their artist or genre can be matched.
+		if t.Encoded == "" || t.Info.IsStream || (t.Info.Identifier == "" && !knownMetadata(t.Info.Title)) ||
+			p.Contains(t) || duplicateRecording(t, p) {
 			continue
 		}
 		if artist != "" && artistKey(t.Info.Author) != "" && artistKey(t.Info.Author) == artistKey(artist) ||

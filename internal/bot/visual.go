@@ -37,18 +37,48 @@ func artURL(s string) string {
 	}
 	return s
 }
-func controls(p *player.Player) []discordgo.MessageComponent {
-	btn := func(id, label string, style discordgo.ButtonStyle) discordgo.MessageComponent {
-		disabled := p.Current == nil && id != "queue" && !(id == "previous" && len(p.History) > 0)
-		return discordgo.Button{CustomID: "nimo:" + id, Label: label, Style: style, Disabled: disabled}
+
+func displayTrackTitle(t lavalink.Info) string {
+	title := strings.TrimSpace(t.Title)
+	if title != "" && !strings.EqualFold(title, "unknown") {
+		return title
 	}
-	pause := "Pause"
+	if t.Identifier != "" {
+		return "Track " + t.Identifier
+	}
+	return "Track metadata unavailable"
+}
+
+func displayTrackArtist(t lavalink.Info) string {
+	artist := strings.TrimSpace(t.Author)
+	if artist == "" || strings.EqualFold(artist, "unknown") {
+		return "Artist unavailable"
+	}
+	return artist
+}
+func controls(p *player.Player) []discordgo.MessageComponent {
+	disabled := func(id string) bool {
+		return p.Current == nil && id != "queue" && !(id == "previous" && len(p.History) > 0)
+	}
+	btn := func(id, label string, style discordgo.ButtonStyle) discordgo.MessageComponent {
+		return discordgo.Button{CustomID: "nimo:" + id, Label: label, Style: style, Disabled: disabled(id)}
+	}
+	icon := func(id, symbol string, style discordgo.ButtonStyle) discordgo.MessageComponent {
+		return discordgo.Button{CustomID: "nimo:" + id, Label: symbol, Style: style, Disabled: disabled(id)}
+	}
+	loopIcon, loopStyle := "↻", discordgo.SecondaryButton
+	if p.Loop == "track" {
+		loopIcon, loopStyle = "↻₁", discordgo.PrimaryButton
+	} else if p.Loop == "queue" {
+		loopStyle = discordgo.PrimaryButton
+	}
+	pause := "Ⅱ"
 	if p.Paused {
-		pause = "Resume"
+		pause = "▶︎"
 	}
 	return []discordgo.MessageComponent{
-		discordgo.ActionsRow{Components: []discordgo.MessageComponent{btn("previous", "Previous", discordgo.SecondaryButton), btn("pause", pause, discordgo.PrimaryButton), btn("skip", "Skip", discordgo.SecondaryButton), btn("stop", "Stop", discordgo.DangerButton)}},
-		discordgo.ActionsRow{Components: []discordgo.MessageComponent{btn("shuffle", "Shuffle", discordgo.SecondaryButton), btn("loop", "Loop", discordgo.SecondaryButton), btn("lyrics", "Lyrics", discordgo.SecondaryButton), btn("queue", "Queue", discordgo.SecondaryButton)}},
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{icon("previous", "|◀︎", discordgo.SecondaryButton), icon("pause", pause, discordgo.PrimaryButton), icon("skip", "▶︎|", discordgo.SecondaryButton), btn("stop", "Stop", discordgo.DangerButton)}},
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{icon("shuffle", "⤨", discordgo.SecondaryButton), icon("loop", loopIcon, loopStyle), icon("lyrics", "≡", discordgo.SecondaryButton), icon("queue", "☰︎", discordgo.SecondaryButton)}},
 	}
 }
 func playerEmbed(p *player.Player) *discordgo.MessageEmbed {
@@ -79,7 +109,7 @@ func playerEmbed(p *player.Player) *discordgo.MessageEmbed {
 	if t.IsStream {
 		duration = "LIVE"
 	}
-	e.Description = "**" + clip(clean(t.Title), 180) + "**\n" + clip(clean(t.Author), 120) + "\n\n" + bar + "\n" + stampTime(pos) + " / " + duration
+	e.Description = "**" + clip(clean(displayTrackTitle(t)), 180) + "**\n" + clip(clean(displayTrackArtist(t)), 120) + "\n\n" + bar + "\n" + stampTime(pos) + " / " + duration
 	if a := artURL(t.ArtworkURL); a != "" {
 		e.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: a}
 	}
@@ -147,7 +177,7 @@ func queueText(p *player.Player) string {
 			fmt.Fprintf(&s, "… and %d more", len(p.Queue)-i)
 			break
 		}
-		fmt.Fprintf(&s, "%d. %s — %s\n", i+1, clip(clean(t.Track.Info.Title), 80), clip(clean(t.Track.Info.Author), 50))
+		fmt.Fprintf(&s, "%d. %s — %s\n", i+1, clip(clean(displayTrackTitle(t.Track.Info)), 80), clip(clean(displayTrackArtist(t.Track.Info)), 50))
 	}
 	return s.String()
 }
@@ -167,6 +197,17 @@ func plainPages(d *lyrics.Document) []string {
 	}
 	return pages
 }
+
+const lyricLinesPerPage = 5
+
+// lyricBlock keeps the displayed text unchanged until the next group starts.
+func lyricBlock(active int) int {
+	if active < 0 {
+		return 0
+	}
+	return active / lyricLinesPerPage
+}
+
 func lyricEmbed(d *lyrics.Document, index int) *discordgo.MessageEmbed {
 	e := &discordgo.MessageEmbed{Title: "NimoLyrics • Lyrics", Color: 0xa187ff}
 	var s strings.Builder
@@ -177,21 +218,14 @@ func lyricEmbed(d *lyrics.Document, index int) *discordgo.MessageEmbed {
 			e.Title = fmt.Sprintf("NimoLyrics • Lyrics %d/%d", index+1, len(pages))
 		}
 	} else {
-		lo := index - 2
-		if lo < 0 {
-			lo = 0
-		}
-		hi := index + 3
+		lo := index * lyricLinesPerPage
+		hi := lo + lyricLinesPerPage
 		if hi > len(d.Lines) {
 			hi = len(d.Lines)
 		}
 		for i := lo; i < hi; i++ {
 			line := clean(d.Lines[i].Text)
-			if i == index {
-				s.WriteString("▶ **" + line + "**\n")
-			} else {
-				s.WriteString(line + "\n")
-			}
+			s.WriteString(line + "\n")
 		}
 	}
 	e.Description = clip(s.String(), 3700)
@@ -335,7 +369,7 @@ func (b *Bot) renderLyrics(g string, p *player.Player, now time.Time) {
 	if p.Lyrics == nil || p.Current == nil {
 		return
 	}
-	idx := lyrics.Active(p.Lyrics.Lines, p.PositionNow(now))
+	idx := lyricBlock(lyrics.Active(p.Lyrics.Lines, p.PositionNow(now)))
 	var components []discordgo.MessageComponent
 	if p.Lyrics.Precision == lyrics.Plain {
 		idx = p.LyricPage

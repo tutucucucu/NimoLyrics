@@ -1,6 +1,41 @@
 package bot
 
-import "strings"
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var httpStatusPattern = regexp.MustCompile(`(?i)(http[/ 0-9.]*|status( code)?[: =]*|response code[: =]*)([45][0-9]{2})\b`)
+
+// Diagnostics use allowlists instead of logging raw third-party exception
+// text, which can contain signed URLs, credentials, or stack traces.
+func diagnosticHTTPStatus(message, cause string) int {
+	m := httpStatusPattern.FindStringSubmatch(message + " " + cause)
+	if len(m) == 0 {
+		return 0
+	}
+	status, _ := strconv.Atoi(m[3])
+	return status
+}
+
+func diagnosticSeverity(s string) string {
+	switch s {
+	case "common", "suspicious", "fault":
+		return s
+	default:
+		return "unknown"
+	}
+}
+
+func diagnosticSource(s string) string {
+	switch s {
+	case "youtube", "soundcloud", "spotify", "applemusic", "http", "local", "bandcamp", "twitch", "vimeo", "deezer", "jiosaavn", "tidal":
+		return s
+	default:
+		return "other"
+	}
+}
 
 // Keep diagnostics useful without logging URLs, tokens or stack traces from
 // third-party source errors.

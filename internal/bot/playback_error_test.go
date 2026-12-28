@@ -19,3 +19,23 @@ func TestPlaybackFailureClassification(t *testing.T) {
 		}
 	}
 }
+
+func TestSafePlaybackDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		message, cause string
+		want           int
+	}{
+		{"HTTP 403 https://example.test/?token=secret", "", 403},
+		{"", "HTTP/1.1 429 Too many requests", 429},
+		{"status code: 502", "", 502},
+		{"unknown secret", "", 0},
+	} {
+		if got := diagnosticHTTPStatus(tc.message, tc.cause); got != tc.want {
+			t.Errorf("status = %d, want %d", got, tc.want)
+		}
+	}
+	if diagnosticSource("https://example.test/?token=secret") != "other" ||
+		diagnosticSeverity("secret") != "unknown" {
+		t.Fatal("untrusted diagnostic value was not filtered")
+	}
+}

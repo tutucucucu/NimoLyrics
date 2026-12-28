@@ -134,8 +134,14 @@ func (b *Bot) nodeEvent(e lavalink.Event, received time.Time) {
 	}
 	if e.Type == "TrackExceptionEvent" || e.Type == "TrackStuckEvent" {
 		kind := playbackFailureKind(e.Exception.Message, e.Exception.Cause)
-		b.log.Warn("playback_failure", "guild", e.GuildID, "type", e.Type, "category", kind)
-		if (kind == "unknown" || kind == "source_timeout") && b.retryEarlyTrack(e.GuildID, p) {
+		b.log.Warn("playback_failure", "guild", e.GuildID, "type", e.Type, "category", kind,
+			"source", diagnosticSource(e.Track.Info.SourceName),
+			"severity", diagnosticSeverity(e.Exception.Severity),
+			"http_status", diagnosticHTTPStatus(e.Exception.Message, e.Exception.Cause),
+			"has_message", e.Exception.Message != "", "has_cause", e.Exception.Cause != "")
+		// An explicit exception is not evidence that restarting the same track
+		// will help. Only retry a recognized transient timeout once.
+		if e.Type == "TrackExceptionEvent" && kind == "source_timeout" && b.retryEarlyTrack(e.GuildID, p) {
 			return
 		}
 		p.FailureHint = kind
@@ -147,7 +153,9 @@ func (b *Bot) nodeEvent(e lavalink.Event, received time.Time) {
 		return
 	}
 	early := p.IsEarlyEnd(time.Now())
-	if b.retryEarlyTrack(e.GuildID, p) {
+	// loadFailed is an explicit source failure. Retrying the same encoded
+	// track here can cause the next event to look like another skip.
+	if e.Reason == "finished" && b.retryEarlyTrack(e.GuildID, p) {
 		return
 	}
 	reason := e.Reason
