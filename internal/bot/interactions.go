@@ -153,7 +153,14 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 	var responseCard *discordgo.MessageEmbed
 	changed := false
 	switch name {
-	case "play":
+	case "play", "insert":
+		if name == "insert" {
+			if !opts.has("query") {
+				err = errors.New("provide an audio query or attachment")
+				break
+			}
+			opts["insert"] = &discordgo.ApplicationCommandInteractionDataOption{Name: "insert", Type: discordgo.ApplicationCommandOptionInteger, Value: int64(1)}
+		}
 		if !opts.has("query") && !opts.has("audio") {
 			if voiceErr != nil || vs.ChannelID == "" {
 				err = errors.New("join a voice channel first")

@@ -54,7 +54,7 @@ External lyrics are disabled by default. Operators can configure licensed track 
 
 For a link, use `/play query:<HTTPS URL>` without a filter. Direct URLs still use `AUDIO_ALLOWED_HOSTS`. Attachments use `/play audio:<file>` without a confirmation checkbox. Source permissions and lyrics catalog authorization remain enforced independently.
 
-Successful additions return a private track card with artwork, artist, duration, requester and queue position. Use `/play query:original demo insert:1` to place a track next in the waiting queue. Omit `insert` to append. Positions start at one and may extend to the end of the queue plus one. Playlist tracks are inserted together in their original order. When idle, the first added track starts immediately and any remaining tracks use the requested queue position.
+Successful additions return a private track card with artwork, artist, duration, requester and queue position. Use `/insert query:original demo` or `/insert query:<HTTPS URL>` to place a track next in the waiting queue. `/play` appends to the queue and offers only `query`, `filter` and `audio`. Playlist tracks are inserted together in their original order. When idle, the first added track starts immediately and any remaining tracks are placed first in the waiting queue.
 
 An empty text search offers another source through a private dropdown. The original query is retained for five minutes and only its requester can retry it. A node error does not trigger a source switch. Search source branding appears in the player footer using domain favicons served by Google. `/filter mode:bass` remains the separate audio effect command.
 
