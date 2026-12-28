@@ -63,22 +63,17 @@ func controls(p *player.Player) []discordgo.MessageComponent {
 	btn := func(id, label string, style discordgo.ButtonStyle) discordgo.MessageComponent {
 		return discordgo.Button{CustomID: "nimo:" + id, Label: label, Style: style, Disabled: disabled(id)}
 	}
-	icon := func(id, symbol string, style discordgo.ButtonStyle) discordgo.MessageComponent {
-		return discordgo.Button{CustomID: "nimo:" + id, Label: symbol, Style: style, Disabled: disabled(id)}
-	}
-	loopIcon, loopStyle := "↻", discordgo.SecondaryButton
-	if p.Loop == "track" {
-		loopIcon, loopStyle = "↻₁", discordgo.PrimaryButton
-	} else if p.Loop == "queue" {
+	loopStyle := discordgo.SecondaryButton
+	if p.Loop == "track" || p.Loop == "queue" {
 		loopStyle = discordgo.PrimaryButton
 	}
-	pause := "Ⅱ"
+	pause := "Pause"
 	if p.Paused {
-		pause = "▶︎"
+		pause = "Resume"
 	}
 	return []discordgo.MessageComponent{
-		discordgo.ActionsRow{Components: []discordgo.MessageComponent{icon("previous", "|◀︎", discordgo.SecondaryButton), icon("pause", pause, discordgo.PrimaryButton), icon("skip", "▶︎|", discordgo.SecondaryButton), btn("stop", "Stop", discordgo.DangerButton)}},
-		discordgo.ActionsRow{Components: []discordgo.MessageComponent{icon("shuffle", "⤨", discordgo.SecondaryButton), icon("loop", loopIcon, loopStyle), icon("lyrics", "≡", discordgo.SecondaryButton), icon("queue", "☰︎", discordgo.SecondaryButton)}},
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{btn("previous", "Previous", discordgo.SecondaryButton), btn("pause", pause, discordgo.PrimaryButton), btn("skip", "Skip", discordgo.SecondaryButton), btn("stop", "Stop", discordgo.DangerButton)}},
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{btn("shuffle", "Shuffle", discordgo.SecondaryButton), btn("loop", "Loop", loopStyle), btn("lyrics", "Lyrics", discordgo.SecondaryButton), btn("queue", "Queue", discordgo.SecondaryButton)}},
 	}
 }
 func playerEmbed(p *player.Player) *discordgo.MessageEmbed {

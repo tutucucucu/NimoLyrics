@@ -10,41 +10,46 @@ import (
 	"github.com/nimolyrics/nimolyrics/internal/player"
 )
 
-func TestPlayerControlIcons(t *testing.T) {
+func TestPlayerControlLabels(t *testing.T) {
 	p := player.New()
 	p.Current = &player.Item{}
+	labels := map[string]string{
+		"nimo:previous": "Previous", "nimo:pause": "Pause", "nimo:skip": "Skip",
+		"nimo:stop": "Stop", "nimo:shuffle": "Shuffle", "nimo:loop": "Loop",
+		"nimo:lyrics": "Lyrics", "nimo:queue": "Queue",
+	}
 	for _, row := range controls(p) {
 		for _, component := range row.(discordgo.ActionsRow).Components {
 			button := component.(discordgo.Button)
-			if button.CustomID == "nimo:stop" {
-				if button.Label != "Stop" {
-					t.Fatal("stop must retain its label")
-				}
-			} else if button.Label == "" || button.Emoji != nil {
-				t.Fatalf("expected text symbol for %s", button.CustomID)
+			if button.Label != labels[button.CustomID] || button.Emoji != nil {
+				t.Fatalf("unexpected label for %s", button.CustomID)
 			}
+			delete(labels, button.CustomID)
 		}
+	}
+	if len(labels) != 0 {
+		t.Fatal("missing controls", labels)
 	}
 	p.Paused = true
 	pause := controls(p)[0].(discordgo.ActionsRow).Components[1].(discordgo.Button)
-	if pause.Label != "▶︎" {
-		t.Fatal("paused player must show resume icon")
+	if pause.Label != "Resume" {
+		t.Fatal("paused player must show Resume")
 	}
 	p.Paused = false
 	for _, tc := range []struct {
-		loop, icon string
-		style      discordgo.ButtonStyle
+		loop  string
+		style discordgo.ButtonStyle
 	}{
-		{"off", "↻", discordgo.SecondaryButton},
-		{"track", "↻₁", discordgo.PrimaryButton},
-		{"queue", "↻", discordgo.PrimaryButton},
+		{"off", discordgo.SecondaryButton},
+		{"track", discordgo.PrimaryButton},
+		{"queue", discordgo.PrimaryButton},
 	} {
 		p.Loop = tc.loop
 		row := controls(p)[1].(discordgo.ActionsRow)
 		shuffle := row.Components[0].(discordgo.Button)
 		loop := row.Components[1].(discordgo.Button)
-		if shuffle.CustomID != "nimo:shuffle" || shuffle.Label != "⤨" || shuffle.Emoji != nil ||
-			loop.CustomID != "nimo:loop" || loop.Label != tc.icon || loop.Emoji != nil || loop.Style != tc.style {
+		if shuffle.CustomID != "nimo:shuffle" || shuffle.Label != "Shuffle" || shuffle.Emoji != nil ||
+			loop.CustomID != "nimo:loop" || loop.Label != "Loop" || loop.Emoji != nil || loop.Style != tc.style {
 			t.Fatalf("unexpected controls for loop %q", tc.loop)
 		}
 	}
