@@ -234,6 +234,18 @@ func (c *Client) Load(ctx context.Context, id string) ([]Track, error) {
 	}
 	return nil, errors.New("invalid track response")
 }
+
+func (c *Client) Sources(ctx context.Context) ([]string, error) {
+	n, _, err := c.snapshot()
+	if err != nil {
+		return nil, err
+	}
+	var info struct {
+		Sources []string `json:"sourceManagers"`
+	}
+	err = c.request(ctx, n, "GET", "/v4/info", nil, &info)
+	return info.Sources, err
+}
 func (c *Client) Update(ctx context.Context, guild string, body any) error {
 	n, s, e := c.snapshot()
 	if e != nil {

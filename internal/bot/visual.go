@@ -88,6 +88,7 @@ func playerEmbed(p *player.Player) *discordgo.MessageEmbed {
 		return e
 	}
 	t := p.Current.Track.Info
+	e.Footer = sourceBrand(t.SourceName, p.Current.SearchProvider)
 	pos := p.PositionNow(time.Now())
 	bar := "━━━━━━━━━━━━"
 	if t.Length > 0 && !t.IsStream {

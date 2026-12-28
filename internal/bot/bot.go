@@ -43,6 +43,8 @@ type Bot struct {
 	readyCount  int
 	eventMu     sync.Mutex
 	eventQueues map[string]chan queuedEvent
+	searchMu    sync.Mutex
+	searches    map[string]searchRequest
 }
 
 func New(ctx context.Context, c config.Config, db *database.DB, log *slog.Logger) (*Bot, error) {

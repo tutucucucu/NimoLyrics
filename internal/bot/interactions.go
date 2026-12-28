@@ -76,6 +76,19 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		reply("Use this command in a server.")
 		return
 	}
+	searchRetry := strings.HasPrefix(name, "search:")
+	if searchRetry {
+		r, ok := b.takeSearch(strings.TrimPrefix(name, "search:"), i.Member.User.ID, i.GuildID)
+		values := i.MessageComponentData().Values
+		if !ok || len(values) != 1 {
+			reply("Pencarian ini sudah kedaluwarsa. Gunakan /play lagi.")
+			return
+		}
+		name = "play"
+		for key, value := range map[string]string{"query": r.query, "album": r.album, "filter": values[0]} {
+			opts[key] = &discordgo.ApplicationCommandInteractionDataOption{Name: key, Type: discordgo.ApplicationCommandOptionString, Value: value}
+		}
+	}
 	if name == "help" {
 		var names []string
 		for _, c := range commands.Definitions() {
@@ -92,7 +105,7 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 	}
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
-	if i.Type == discordgo.InteractionMessageComponent {
+	if i.Type == discordgo.InteractionMessageComponent && !searchRetry {
 		expected := p.MessageID
 		if name == "lyricprev" || name == "lyricnext" {
 			expected = p.LyricsMessage
@@ -159,9 +172,10 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			break
 		}
 		var id string
+		providerID := ""
 		if opts.has("audio") {
-			if opts.has("query") || !opts.boolean("authorized") || data.Resolved == nil {
-				err = errors.New("provide an attachment alone and confirm audio rights")
+			if opts.has("query") || data.Resolved == nil {
+				err = errors.New("provide an attachment without a query")
 				break
 			}
 			a := data.Resolved.Attachments[opts.text("audio")]
@@ -171,7 +185,36 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			}
 			id = a.URL
 		} else {
-			id, err = b.cfg.Identifier(opts.text("query"))
+			searchConfig := b.cfg
+			if isSearchQuery(opts.text("query")) {
+				providerID = searchProviderID(b.cfg.SearchPrefix)
+				if selected := opts.text("filter"); selected != "" {
+					provider, ok := commands.Provider(selected)
+					if !ok {
+						reply("Unknown search provider.")
+						return
+					}
+					if b.cfg.SearchPrefix != "" {
+						sources, sourceErr := b.ll.Sources(ctx)
+						if sourceErr != nil {
+							reply("Search sources are temporarily unavailable.")
+							return
+						}
+						supported := false
+						for _, source := range sources {
+							if source == provider.Source {
+								supported = true
+							}
+						}
+						if !supported {
+							reply(provider.Name + " is not available on the current node.")
+							return
+						}
+						searchConfig.SearchPrefix, providerID = provider.Prefix, provider.ID
+					}
+				}
+			}
+			id, err = searchConfig.Identifier(opts.text("query"))
 			if err != nil {
 				break
 			}
@@ -190,6 +233,10 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 			break
 		}
 		if len(tracks) == 0 {
+			if !opts.has("audio") && isSearchQuery(opts.text("query")) {
+				b.offerSearch(ctx, i, opts, providerID)
+				return
+			}
 			err = errors.New("no tracks found")
 			break
 		}
@@ -210,7 +257,7 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		items := make([]player.Item, 0, len(tracks))
 		for _, t := range tracks {
 			if t.Encoded != "" {
-				items = append(items, player.Item{Track: t, Requester: i.Member.User.Username, RequesterID: user})
+				items = append(items, player.Item{Track: t, Requester: i.Member.User.Username, RequesterID: user, SearchProvider: providerID})
 			}
 		}
 		if len(items) == 0 {
@@ -479,7 +526,7 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 // Only application-authored validation messages may be returned to Discord.
 func publicError(err error) string {
 	switch err.Error() {
-	case "provide an attachment alone and confirm audio rights",
+	case "provide an attachment without a query",
 		"provide an audio attachment up to 25 MiB",
 		"join a voice channel first", "join the bot's voice channel first",
 		"provide an audio query or attachment", "no tracks found",

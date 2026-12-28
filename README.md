@@ -50,6 +50,12 @@ External lyrics are disabled by default. Operators can configure licensed track 
 
 `/play`, `/pause`, `/resume`, `/skip`, `/previous`, `/stop`, `/queue`, `/shuffle`, `/loop`, `/seek`, `/volume`, `/remove`, `/move`, `/clear`, `/autoplay`, `/nowplaying`, `/lyrics`, `/filter`, `/playlist`, `/247`, `/disconnect`, `/help`, `/settings`.
 
+`/play filter:YouTube Music query:original demo` selects a search source. The optional filter offers YouTube Music, YouTube, Apple Music, Spotify, Deezer and SoundCloud. Text search must be enabled with `LAVALINK_SEARCH_PREFIX`. The selected source must be available on the active node. Source prefixes follow the [LavaSrc documentation](https://github.com/topi314/LavaSrc#supported-urls-and-queries).
+
+For a link, use `/play query:<HTTPS URL>` without a filter. Direct URLs still use `AUDIO_ALLOWED_HOSTS`. Attachments use `/play audio:<file>` without a confirmation checkbox. Source permissions and lyrics catalog authorization remain enforced independently.
+
+An empty text search offers another source through a private dropdown. The original query is retained for five minutes and only its requester can retry it. A node error does not trigger a source switch. Search source branding appears in the player footer using domain favicons served by Google. `/filter mode:bass` remains the separate audio effect command.
+
 The player includes buttons for playback, queue, lyrics and loop controls. Configure DJ roles with `/settings`. With no roles configured, members in the bot's voice channel can control playback. Server managers can configure roles. Personal playlists are saved from the current queue. Start playback with `/play` before adding a saved playlist. After a restart, `/play` without a query resumes the persisted queue from its beginning. Autoplay searches the configured source for the current artist, then the genre when supplied by the node, and excludes recently played and queued tracks. Search results depend on the node's authorized source.
 
 Attachments are passed to Lavalink for playback. Discord attachment URLs may expire, so saved attachments can require a new upload. Configure the node to allow only approved sources, enforce outbound network restrictions and reject private addresses and unsafe redirects. Only use content you have permission to play.

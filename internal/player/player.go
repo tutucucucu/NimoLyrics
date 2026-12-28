@@ -14,9 +14,10 @@ import (
 )
 
 type Item struct {
-	Track       lavalink.Track `json:"track"`
-	Requester   string         `json:"requester"`
-	RequesterID string         `json:"requesterId,omitempty"`
+	Track          lavalink.Track `json:"track"`
+	Requester      string         `json:"requester"`
+	RequesterID    string         `json:"requesterId,omitempty"`
+	SearchProvider string         `json:"searchProvider,omitempty"`
 }
 
 func Key(t lavalink.Track) string {

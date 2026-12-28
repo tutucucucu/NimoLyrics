@@ -33,6 +33,8 @@ func TestREST(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/v4/info":
+			fmt.Fprint(w, `{"sourceManagers":["youtube","spotify"]}`)
 		case "/v4/loadtracks":
 			if r.URL.Query().Get("identifier") != "fixture:paper" {
 				t.Error("bad identifier")
@@ -51,6 +53,10 @@ func TestREST(t *testing.T) {
 	c := New([]config.Node{{URL: srv.URL, Password: "fixture-secret"}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	c.node = 0
 	c.session = "session"
+	sources, sourceErr := c.Sources(context.Background())
+	if sourceErr != nil || len(sources) != 2 || sources[0] != "youtube" {
+		t.Fatal(sources, sourceErr)
+	}
 	tracks, e := c.Load(context.Background(), "fixture:paper")
 	if e != nil || len(tracks) != 1 || tracks[0].Encoded != "fixture" {
 		t.Fatal(tracks, e)

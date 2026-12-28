@@ -16,12 +16,17 @@ func choice(name, description string, values ...string) *discordgo.ApplicationCo
 	return o
 }
 func Definitions() []*discordgo.ApplicationCommand {
+	filter := str("filter", "Choose a search source (optional for links)", false)
+	for _, p := range SearchProviders {
+		filter.Choices = append(filter.Choices, &discordgo.ApplicationCommandOptionChoice{Name: p.Name, Value: p.ID})
+	}
+	filter.Required = false
 	type def struct {
 		name, desc string
 		opts       []*discordgo.ApplicationCommandOption
 	}
 	defs := []def{
-		{"play", "Play an authorized audio URL or configured search", []*discordgo.ApplicationCommandOption{str("query", "Audio URL or search", false), {Type: discordgo.ApplicationCommandOptionAttachment, Name: "audio", Description: "Your authorized audio attachment"}, str("album", "Album name for lyrics matching", false), {Type: discordgo.ApplicationCommandOptionBoolean, Name: "authorized", Description: "Confirm permission to play the attachment"}}},
+		{"play", "Play an audio attachment, URL or search", []*discordgo.ApplicationCommandOption{filter, str("query", "Audio URL or search", false), {Type: discordgo.ApplicationCommandOptionAttachment, Name: "audio", Description: "Your audio attachment"}, str("album", "Album name for lyrics matching", false)}},
 		{"pause", "Pause playback", nil}, {"resume", "Resume playback", nil}, {"skip", "Skip the current track", nil},
 		{"previous", "Play the previous track", nil}, {"stop", "Stop playback and clear the queue", nil},
 		{"queue", "Show the queue", nil}, {"shuffle", "Shuffle the queue", nil},
