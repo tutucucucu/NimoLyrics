@@ -205,24 +205,22 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 						reply("Unknown search provider.")
 						return
 					}
-					if b.cfg.SearchPrefix != "" {
-						sources, sourceErr := b.ll.Sources(ctx)
-						if sourceErr != nil {
-							reply("Search sources are temporarily unavailable.")
-							return
-						}
-						supported := false
-						for _, source := range sources {
-							if source == provider.Source {
-								supported = true
-							}
-						}
-						if !supported {
-							reply(provider.Name + " is not available on the current node.")
-							return
-						}
-						searchConfig.SearchPrefix, providerID = provider.Prefix, provider.ID
+					sources, sourceErr := b.ll.Sources(ctx)
+					if sourceErr != nil {
+						reply("Search sources are temporarily unavailable.")
+						return
 					}
+					supported := false
+					for _, source := range sources {
+						if source == provider.Source {
+							supported = true
+						}
+					}
+					if !supported {
+						reply(provider.Name + " is not available on the current node.")
+						return
+					}
+					searchConfig.SearchPrefix, providerID = provider.Prefix, provider.ID
 				}
 			}
 			id, err = searchConfig.Identifier(opts.text("query"))
@@ -241,6 +239,11 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		var tracks []lavalink.Track
 		tracks, err = b.ll.Load(ctx, id)
 		if err != nil {
+			if providerID != "" && isSearchQuery(opts.text("query")) {
+				b.log.Warn("provider search failed", "provider", providerID)
+				reply("Pencarian sumber ini gagal di Lavalink. Coba sumber lain atau ulangi nanti.")
+				return
+			}
 			break
 		}
 		if len(tracks) == 0 {

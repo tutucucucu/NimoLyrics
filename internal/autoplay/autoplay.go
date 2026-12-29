@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/nimolyrics/nimolyrics/internal/commands"
 	"github.com/nimolyrics/nimolyrics/internal/lavalink"
 	"github.com/nimolyrics/nimolyrics/internal/player"
 )
@@ -17,6 +18,11 @@ type Loader interface {
 
 // Recommend searches only the operator-configured source and prefers the same artist.
 func Recommend(ctx context.Context, ll Loader, p *player.Player, prefix string) (player.Item, error) {
+	if p.Current != nil {
+		if provider, ok := commands.Provider(p.Current.SearchProvider); ok {
+			prefix = provider.Prefix
+		}
+	}
 	if prefix == "" || p.Current == nil {
 		return player.Item{}, errors.New("no authorized recommendation source")
 	}
@@ -28,6 +34,7 @@ func Recommend(ctx context.Context, ll Loader, p *player.Player, prefix string) 
 			if err == nil {
 				refreshMetadata(ctx, ll, tracks, &refreshBudget)
 				if item, ok := selectTrack(tracks, p, artist, ""); ok {
+					item.SearchProvider = providerForPrefix(prefix)
 					return item, nil
 				}
 			}
@@ -39,11 +46,21 @@ func Recommend(ctx context.Context, ll Loader, p *player.Player, prefix string) 
 		if err == nil {
 			refreshMetadata(ctx, ll, tracks, &refreshBudget)
 			if item, ok := selectTrack(tracks, p, "", genre); ok {
+				item.SearchProvider = providerForPrefix(prefix)
 				return item, nil
 			}
 		}
 	}
 	return player.Item{}, errors.New("no relevant new tracks")
+}
+
+func providerForPrefix(prefix string) string {
+	for _, provider := range commands.SearchProviders {
+		if provider.Prefix == prefix {
+			return provider.ID
+		}
+	}
+	return ""
 }
 
 // Re-resolve incomplete results only through the same configured node and

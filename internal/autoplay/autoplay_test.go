@@ -46,13 +46,25 @@ func TestAutoplayAllowsIdentifiableTrackWithoutTitle(t *testing.T) {
 }
 
 type metadataLoader struct {
-	tracks []lavalink.Track
-	calls  int
+	tracks  []lavalink.Track
+	calls   int
+	queries []string
 }
 
-func (m *metadataLoader) Load(_ context.Context, _ string) ([]lavalink.Track, error) {
+func (m *metadataLoader) Load(_ context.Context, query string) ([]lavalink.Track, error) {
 	m.calls++
+	m.queries = append(m.queries, query)
 	return m.tracks, nil
+}
+
+func TestRecommendUsesSelectedSoundCloud(t *testing.T) {
+	p := player.New()
+	p.Current = &player.Item{SearchProvider: "sc", Track: lavalink.Track{Info: lavalink.Info{Title: "Paper Sails", Author: "Artist"}}}
+	loader := &metadataLoader{tracks: []lavalink.Track{{Encoded: "next", Info: lavalink.Info{Title: "Glass Harbor", Author: "Artist"}}}}
+	item, err := Recommend(context.Background(), loader, p, "ytmsearch:")
+	if err != nil || len(loader.queries) != 1 || loader.queries[0] != "scsearch:Artist" || item.SearchProvider != "sc" {
+		t.Fatal(item, err, loader.queries)
+	}
 }
 
 func TestRefreshMetadataKeepsOriginalTrackIdentity(t *testing.T) {
