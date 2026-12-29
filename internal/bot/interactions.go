@@ -240,15 +240,25 @@ func (b *Bot) interaction(s *discordgo.Session, i *discordgo.InteractionCreate) 
 		tracks, err = b.ll.Load(ctx, id)
 		if err != nil {
 			if providerID != "" && isSearchQuery(opts.text("query")) {
-				b.log.Warn("provider search failed", "provider", providerID)
-				reply("Pencarian sumber ini gagal di Lavalink. Coba sumber lain atau ulangi nanti.")
+				kind, status, severity := "node_request", 0, "unknown"
+				var failure *lavalink.LoadError
+				var httpErr lavalink.HTTPError
+				if errors.As(err, &failure) {
+					kind = playbackFailureKind(failure.Message, failure.Cause)
+					status = diagnosticHTTPStatus(failure.Message, failure.Cause)
+					severity = diagnosticSeverity(failure.Severity)
+				} else if errors.As(err, &httpErr) {
+					status = httpErr.Status
+				}
+				b.log.Warn("provider search failed", "provider", providerID, "category", kind, "http_status", status, "severity", severity)
+				b.offerSearch(ctx, i, opts, providerID, true)
 				return
 			}
 			break
 		}
 		if len(tracks) == 0 {
 			if !opts.has("audio") && isSearchQuery(opts.text("query")) {
-				b.offerSearch(ctx, i, opts, providerID)
+				b.offerSearch(ctx, i, opts, providerID, false)
 				return
 			}
 			err = errors.New("no tracks found")

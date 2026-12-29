@@ -23,6 +23,16 @@ var ErrUnavailable = errors.New("Lavalink is unavailable")
 
 type HTTPError struct{ Status int }
 
+// LoadError carries source diagnostics for classification. Error deliberately
+// omits third-party text, which may contain signed URLs or credentials.
+type LoadError struct {
+	Message  string `json:"message"`
+	Cause    string `json:"cause"`
+	Severity string `json:"severity"`
+}
+
+func (e *LoadError) Error() string { return "source could not load track" }
+
 func (e HTTPError) Error() string { return fmt.Sprintf("lavalink HTTP %d", e.Status) }
 
 type Client struct {
@@ -230,7 +240,11 @@ func (c *Client) Load(ctx context.Context, id string) ([]Track, error) {
 	case "empty":
 		return nil, nil
 	case "error":
-		return nil, errors.New("source could not load track")
+		var failure LoadError
+		if json.Unmarshal(res.Data, &failure) != nil {
+			return nil, errors.New("invalid track response")
+		}
+		return nil, &failure
 	}
 	return nil, errors.New("invalid track response")
 }

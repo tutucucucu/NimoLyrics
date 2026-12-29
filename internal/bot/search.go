@@ -26,7 +26,7 @@ func (b *Bot) takeSearch(id, user, guild string) (searchRequest, bool) {
 	return r, true
 }
 
-func (b *Bot) offerSearch(ctx context.Context, i *discordgo.InteractionCreate, opts options, used string) {
+func (b *Bot) offerSearch(ctx context.Context, i *discordgo.InteractionCreate, opts options, used string, failure bool) {
 	sources, err := b.ll.Sources(ctx)
 	if err != nil {
 		msg := "Tidak ditemukan. Daftar sumber sementara tidak tersedia. Coba /play lagi."
@@ -44,9 +44,15 @@ func (b *Bot) offerSearch(ctx context.Context, i *discordgo.InteractionCreate, o
 		}
 	}
 	msg := "Tidak ditemukan. Pilih sumber pencarian lain untuk query yang sama."
+	if failure {
+		msg = "Sumber pencarian gagal merespons. Pilih sumber lain untuk query yang sama."
+	}
 	var components []discordgo.MessageComponent
 	if len(choices) == 0 {
 		msg = "Tidak ditemukan. Node ini tidak menyediakan sumber pencarian alternatif."
+		if failure {
+			msg = "Sumber pencarian gagal merespons. Coba lagi nanti."
+		}
 	} else {
 		b.searchMu.Lock()
 		if b.searches == nil {

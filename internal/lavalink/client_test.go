@@ -2,6 +2,7 @@ package lavalink
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,6 +23,20 @@ func TestHandshakeFailureDoesNotExposeCredentials(t *testing.T) {
 	err := c.connect(context.Background(), 0, "fixture", func() {}, func(Event) {})
 	if err == nil || !strings.Contains(err.Error(), "HTTP 401") || strings.Contains(err.Error(), "private-fixture") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestLoadErrorPreservesDiagnosticFieldsWithoutExposingThem(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"loadType":"error","data":{"message":"HTTP 429","cause":"signed-secret","severity":"common"}}`)
+	}))
+	defer srv.Close()
+	c := New([]config.Node{{URL: srv.URL, Password: "fixture"}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.node, c.session = 0, "session"
+	_, err := c.Load(context.Background(), "scsearch:fixture")
+	var failure *LoadError
+	if !errors.As(err, &failure) || failure.Message != "HTTP 429" || strings.Contains(err.Error(), "signed-secret") {
+		t.Fatal("invalid load error handling")
 	}
 }
 
